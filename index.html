@@ -2472,7 +2472,8 @@ function trFormHtml(){
       <label>Importe transferido<input type="text" id="trImporte" placeholder="0,00"></label>
       <label>Juzgado (para repartir)<select id="trJuzgado"><option value="">—</option>${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n}</option>`).join("")}</select></label>
       <label>N° de expediente<input type="text" id="trExpte" placeholder="Ej: 12345/2024"></label>
-      <label>Actor (titular de la causa)<input type="text" id="trActor"></label>
+      <label>Actor (titular de la causa)<input type="text" id="trActor" placeholder="Nombre o DNI del actor"></label>
+      <div id="trActorRes" style="grid-column:1 / -1;"></div>
       <label>Decreto<select id="trDecreto"><option value="">—</option><option value="2744/93">2744/93</option><option value="2140/13">2140/13</option><option value="380/17">380/17</option></select></label>
       <label class="tr-radio"><input type="checkbox" id="trEmbargo"> Cobro por embargo</label>
       <label>Tipo de cliente<select id="trTipo"><option value="particular">Particular</option><option value="mutual">Mutual (9%)</option></select></label>
@@ -2491,6 +2492,8 @@ function trFormHtml(){
 function engancharForm(){
   const g = id => document.getElementById(id);
   g("trBuscar").addEventListener("input", trActualizarOpciones);
+  g("trActor").addEventListener("input", trActorBuscar);
+  g("trActorRes").onclick = e => { const b = e.target.closest("[data-tractor]"); if(b) trActorElegir(window._trActorCands[+b.dataset.tractor]); };
   g("trVincular").addEventListener("change", () => {
     const v = g("trVincular").value;
     trSel = v === "" ? null : (trResultados[+v] || null);
@@ -3214,6 +3217,63 @@ function trActualizarOpciones(){
   document.getElementById("trVincular").innerHTML = `<option value="">— Sin vincular a una complementaria —</option>` + trResultados.map((r, n) =>
     `<option value="${n}">${esc(nombreLindo(r.f.name))} · DNI ${esc(r.f.docnum || "")} · Expte. ${esc(r.f.expte || "—")} · ${esc(r.c.complementaria || "sin comp.")}</option>`).join("");
   trSel = null;
+}
+// Actor y sus juicios: se busca por nombre, DNI o expediente en complementarias, embargos y la base de clientes.
+// Al elegir un juicio se completan actor, expediente, decreto y juzgado, y el pago queda vinculado a esa fila
+// (aunque lo transfiera otra persona: el cliente que paga no se cambia).
+function trActorBuscar(){
+  const box = document.getElementById("trActorRes");
+  if(!box) return;
+  const q = stripAccents(document.getElementById("trActor").value || "").toUpperCase().trim();
+  if(q.length < 3){ box.innerHTML = ""; window._trActorCands = []; return; }
+  const coincide = (nombre, docnum, expte) => stripAccents(nombre || "").toUpperCase().includes(q) || (docnum || "").includes(q) || (expte || "").includes(q);
+  const cands = [];
+  const expDig = s => String(s || "").replace(/\D/g, "");
+  const vistos = new Set();
+  const desdeFila = (c, f) => {
+    const txt = juiciosDeFila(f).join(" ");
+    const jz = juzgadoRep(f);
+    return {nombre: f.name, docnum: f.docnum || "", expte: f.expte || "", decreto: f.decreto || decretoDeCaratula(txt),
+      juzgado: jz != null ? String(jz) : (f.juzgado ? String(f.juzgado) : ""), origen: c.complementaria || "Complementaria", sel: {c, f}};
+  };
+  compsVivas().forEach(c => (c.filas || []).forEach(f => {
+    if(f.borrado || !coincide(f.name, f.docnum, f.expte)) return;
+    const k = desdeFila(c, f); cands.push(k); if(expDig(k.expte)) vistos.add(expDig(k.expte));
+  }));
+  const emb = ARCHIVO[EMB_ID];
+  if(emb && !emb.borrado) embFilasVivas().forEach(f => {
+    if(!coincide(f.name, f.docnum, f.expte)) return;
+    const k = desdeFila(emb, f); k.origen = "Embargos"; cands.push(k); if(expDig(k.expte)) vistos.add(expDig(k.expte));
+  });
+  // juicios de la base y del listado general (no tienen fila: se cargan sin vincular)
+  listaClientesEstudio().forEach(g => {
+    if(!coincide(g.nombre, g.docnum, "")) return;
+    g.juicios.forEach(j => {
+      if(j.origen !== "Base de clientes" && j.origen !== "Listado general") return;
+      if(expDig(j.expte) && vistos.has(expDig(j.expte))) return;
+      cands.push({nombre: g.nombre, docnum: g.docnum, expte: j.expte || "", decreto: j.decreto || "", juzgado: j.juzgado || "", origen: j.origen, sel: null});
+    });
+  });
+  const top = cands.slice(0, 30);
+  window._trActorCands = top;
+  box.innerHTML = top.length
+    ? `<div class="muted" style="font-size:12px;margin:4px 0;">Elegí el juicio del actor: se completan expediente, decreto y juzgado, y el pago queda vinculado.</div>` + top.map((c, n) =>
+        `<button type="button" class="mini" data-tractor="${n}" style="display:block;width:100%;text-align:left;margin-bottom:4px;">${esc(nombreLindo(c.nombre || ""))} · DNI ${esc(c.docnum || "")} · ${c.decreto ? esc(c.decreto) + " · " : ""}${c.juzgado ? "Juz. " + esc(c.juzgado) + " · " : ""}Expte. ${esc(c.expte || "—")} <i>(${esc(c.origen)})</i></button>`).join("")
+    : '<div class="muted">No encontré ese actor ni sus juicios.</div>';
+}
+function trActorElegir(c){
+  if(!c) return;
+  const g = id => document.getElementById(id);
+  g("trActor").value = nombreLindo(c.nombre || "");
+  g("trExpte").value = c.expte || "";
+  setDecreto(c.decreto || "");
+  g("trJuzgado").value = c.juzgado || "";
+  trSel = c.sel || null;
+  if(trSel) g("trEmbargo").checked = trSel.c.id === EMB_ID || !!trSel.f.embargo;
+  g("trActorRes").innerHTML = "";
+  g("trMsg").style.color = "#15803d";
+  g("trMsg").textContent = trSel ? "✓ Pago vinculado al juicio del actor." : "✓ Juicio cargado (sin vincular a una complementaria).";
+  trCalcular();
 }
 function trPctForm(){ const p = importeFlexible(document.getElementById("trPct").value || ""); return isFinite(p) ? p : NaN; }
 function trCalcular(){
@@ -5594,12 +5654,12 @@ function renderFallecidos(){
       return `<tr><td>${esc(g.nombre || "")}</td><td>${esc(g.docnum || "")}</td><td>${g.tel ? esc(g.tel) : '<span class="muted">sin teléfono</span>'}</td><td>${rec ? `<button type="button" data-falcarta="${esc(rec.id)}" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:7px 12px;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);">✉️ ARMAR CARTA</button>` : `<button type="button" data-falcli="${esc(g.clave)}" style="background:#0d9488;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">+ Cargar en FALLECIDOS</button>`}</td></tr>`;
     }).join("")}</tbody></table>` : '<div class="muted" style="margin-top:8px;">Ningún cliente coincide.</div>';
   }
-  const chk = (f, campo, txt) => `<label style="display:flex;align-items:center;gap:6px;justify-content:flex-start;text-align:left;min-width:130px;"><input type="checkbox" data-campo="${campo}" ${f[campo] ? "checked" : ""} style="margin:0;"> ${txt}</label>`;
+  const chk = (f, campo, txt) => `<label style="display:flex;align-items:center;gap:6px;white-space:nowrap;text-align:left;"><input type="checkbox" data-campo="${campo}" ${f[campo] ? "checked" : ""} style="margin:0;"> ${txt}</label>`;
   const filasHTML = filas.map(f => `<tr data-fid="${esc(f.id)}">
       <td><input type="text" data-campo="nombre" list="falLista" value="${esc(f.nombre || "")}" placeholder="Elegir o escribir" style="width:200px;"></td>
       <td><input type="text" data-campo="docnum" value="${esc(f.docnum || "")}" style="width:90px;"></td>
       <td><input type="text" data-campo="tel" value="${esc(f.tel || "")}" style="width:120px;"></td>
-      <td>${chk(f, "llamado", "Llamado")}${chk(f, "comunicado", "Se comunicó")}${chk(f, "documental", "Envió documental")}</td>
+      <td style="text-align:left;">${chk(f, "llamado", "Llamado")}${chk(f, "comunicado", "Se comunicó")}${chk(f, "documental", "Envió documental")}</td>
       <td><input type="date" data-campo="cartaFecha" value="${esc(f.cartaFecha || "")}" style="width:150px;"></td>
       <td><textarea data-campo="comentarios" rows="3" style="width:260px;">${esc(f.comentarios || "")}</textarea></td>
       <td><button type="button" data-falcarta="${esc(f.id)}" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:7px 12px;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);">✉️ CONFECCIÓN DE CARTA PARA FAMILIARES</button>${f.cartaConf ? `<div class="muted" style="font-size:12px;margin-top:4px;">Carta confeccionada ${esc(falFechaAR(f.cartaFecha))}</div>` : ""}<br><button type="button" data-falborrar="${esc(f.id)}" style="margin-top:6px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;">Eliminar</button></td>
