@@ -2588,7 +2588,22 @@ async function cuitDelOrdenante(blob, palabras, worker){
   return {w, leido: ((data && data.text) || "").replace(/\s/g, "")};
 }
 
+// Reduce la imagen (lado mayor hasta maxLado) para que el OCR no congele la pantalla con capturas grandes
+async function reducirImagen(blob, maxLado = 2200){
+  try{
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, maxLado / Math.max(bmp.width, bmp.height));
+    if(k >= 1) return blob;
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(b => ok(b || blob), "image/png"));
+  }catch(_){ return blob; }
+}
+// Corta la espera: si una lectura extra se cuelga, se sigue con el texto principal
+function conLimite(p, ms){ return Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]); }
 async function textoDeImagen(blob, set){
+  blob = await reducirImagen(blob);
   const T = await cargarTesseract();
   const opts = typeof TESS_LOCAL !== "undefined" ? TESS_LOCAL : {};
   const worker = await T.createWorker("spa", 1, Object.assign({}, opts, {logger: m => {
@@ -2597,12 +2612,13 @@ async function textoDeImagen(blob, set){
   try{
     const r = await worker.recognize(blob);
     let texto = (r && r.data && r.data.text) || "";
-    const c = await centavosDelImporte(blob, (r && r.data && r.data.words) || [], worker);
+    set("Procesando detalles del oficio…");
+    let c = null; try{ c = await conLimite(centavosDelImporte(blob, (r && r.data && r.data.words) || [], worker), 15000); }catch(_){ c = null; }
     if(c && c.cents){
       const importe = c.imp.text.trim();
       texto = texto.replace(importe, importe + "," + c.cents);
     }
-    const cu = await cuitDelOrdenante(blob, (r && r.data && r.data.words) || [], worker);
+    let cu = null; try{ cu = await conLimite(cuitDelOrdenante(blob, (r && r.data && r.data.words) || [], worker), 15000); }catch(_){ cu = null; }
     if(cu && /^\d{2}-?\d{8}-?\d$/.test(cu.leido)){
       const n = cu.leido.replace(/-/g, "");
       if(cuitValido(n) && n !== cu.w.text.replace(/-/g, "")){
@@ -2984,8 +3000,7 @@ function parsearOficioDeo(texto){
   if(m) d.deo = m[1];
   m = /(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\s+de\s+(\d{4})/i.exec(t);
   if(m){
-    const meses = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","setiembre","octubre","noviembre","diciembre"];
-    const mes = meses.indexOf(m[2].toLowerCase()) % 12 + 1;
+    const mes = {enero:1,febrero:2,marzo:3,abril:4,mayo:5,junio:6,julio:7,agosto:8,septiembre:9,setiembre:9,octubre:10,noviembre:11,diciembre:12}[m[2].toLowerCase()];
     d.fecha = `${String(m[1]).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${m[3]}`;
   }
   m = /titularidad\s+de\s+(.+?)\s+CUIT/i.exec(t);
