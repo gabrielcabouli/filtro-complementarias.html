@@ -2881,7 +2881,7 @@ function renderEmbargos(){
       <td><label><input type="checkbox" data-emb="contador" data-k="${k}" ${f.contador ? "checked" : ""}> Contador</label></td>
       <td><label><input type="checkbox" data-emb="rep" data-k="${k}" ${f.rep ? "checked" : ""} ${abonado ? "" : "disabled"}> HONORARIOS REPARTIDOS</label></td>
       <td><button type="button" class="btn-ver-rep" data-embver="${k}">VER REPARTO HONORARIOS</button></td>
-      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embcopy="${k}">📋 Copiar para el cliente</button><br><button type="button" class="mini" data-embaviso="${k}">📣 Aviso de embargo</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
+      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embaviso="${k}" style="margin:3px 0;">📣 AVISO EMBARGO</button><br><button type="button" class="mini" data-embcopy="${k}" style="margin:6px 0 3px;">📋 AVISO HONORARIOS</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
       <td><input type="date" data-emb="fechaOficio" data-k="${k}" value="${esc(f.fechaOficio || "")}"></td>
       <td><label><input type="checkbox" data-emb="comunicado" data-k="${k}" ${f.comunicado ? "checked" : ""}> Comunicado</label></td>
       <td><button class="danger" data-embdel="${k}">Borrar</button></td></tr>`;
@@ -3139,6 +3139,18 @@ function engancharOficioEmb(){
     input.addEventListener("change", () => { if(input.files[0]) procesarOficioArchivo(input.files[0]); input.value = ""; });
     zona.addEventListener("dragover", e => e.preventDefault());
     zona.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if(f) procesarOficioArchivo(f); });
+  }
+  // Ctrl+V de una captura en la pestaña EMBARGOS: se carga como oficio (el texto pegado sigue normal)
+  if(!window._pegadoEmbOK){
+    window._pegadoEmbOK = true;
+    document.addEventListener("paste", e => {
+      const te = document.getElementById("tabEmbargos");
+      if(!te || te.style.display === "none" || !document.getElementById("embCargaZona")) return;
+      const img = [...((e.clipboardData && e.clipboardData.items) || [])].find(i => i.type.startsWith("image/"));
+      if(!img) return;
+      e.preventDefault();
+      const f = img.getAsFile(); if(f) procesarOficioArchivo(f);
+    });
   }
   const btnTxt = document.getElementById("embExtraerTxt"), ta = document.getElementById("embOficioTxt");
   if(btnTxt && ta) btnTxt.addEventListener("click", () => { if(!ta.value.trim()) return embCargaMsg("Pegá el texto del oficio primero.", true); procesarOficioTexto(ta.value); });
