@@ -5443,7 +5443,7 @@ function renderClientesEstudio(){
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="dni" value="${esc(g.docnum || "")}" style="width:90px;"></td>
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="telefonos" value="${esc((g.telefonos || []).join(", "))}" placeholder="Agregar teléfono" style="width:190px;">${(g.telefonos || []).map(t => { const w = waNumero(t); return w ? `<br><a href="https://wa.me/${w}" target="_blank" rel="noopener" style="font-size:12px;">💬 WhatsApp ${esc(t)}</a>` : ""; }).join("")}</td>
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="direccion" value="${esc(g.direccion || "")}" placeholder="Agregar dirección" style="width:230px;"></td>
-      <td>${g.juicios.length ? "" : '<span class="muted">Sin juicios cargados</span>'}${falJuiciosVisibles(g.juicios).map(j => `<div class="muted" style="padding:3px 0;font-size:13px;">${falDtoNum(j.decreto) ? `<b>DTO. ${falDtoNum(j.decreto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${j.expte ? `Expte. ${pjnLink(j.expte)} · ` : ""}${esc(j.juicio || "")} <i>(${esc(j.origen)})</i></div>`).join("")}${(g.extras || []).map(x => `<div style="padding:4px 0;border-top:1px dashed #e2e8f0;display:flex;flex-direction:column;gap:4px;">
+      <td>${g.juicios.length ? "" : '<span class="muted">Sin juicios cargados</span>'}${falJuiciosVisibles(g.juicios).map(j => `<div class="muted" style="padding:3px 0;font-size:13px;">${falDtoTxt(j.decreto) ? `<b>DTO. ${esc(falDtoTxt(j.decreto))}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${j.expte ? `Expte. ${pjnLink(j.expte)} · ` : ""}${esc(j.juicio || "")} <i>(${esc(j.origen)})</i></div>`).join("")}${(g.extras || []).map(x => `<div style="padding:4px 0;border-top:1px dashed #e2e8f0;display:flex;flex-direction:column;gap:4px;">
           <input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(x.id)}" data-cli-campo="autos" value="${esc(x.autos || "")}" placeholder="Autos (carátula)" style="width:100%;">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(x.id)}" data-cli-campo="expte" value="${esc(x.expte || "")}" placeholder="Expte." style="width:110px;">${x.expte ? " " + pjnLink(x.expte) : ""}
@@ -5527,20 +5527,21 @@ function falOnChange(e){
   if(el.dataset.cliClave){ cliOnChange(e); setTimeout(renderFallecidos, 150); return; }
   if(!tr || !campo) return;
   const f = falBuscar(tr.dataset.fid); if(!f) return;
-  const gAntes = ["tel", "docnum", "nombre"].includes(campo) ? falClaveDe(f) : null;
+  let gAntes = null;
+  try{ if(["tel", "docnum", "nombre"].includes(campo)) gAntes = falClaveDe(f); }catch(err){ console.error(err); }
   f[campo] = el.type === "checkbox" ? el.checked : el.value.trim();
-  if(gAntes) falACliente(gAntes, campo, f[campo]);
   if(campo === "nombre"){
     const g = falCatalogo().get(stripAccents(f.nombre).toUpperCase());
     if(g){ if(!f.docnum) f.docnum = g.docnum; if(!f.tel) f.tel = g.tel; }
   }
   f.mod = ahoraMs(); ARCHIVO[FAL_ID].mod = f.mod;
   guardarArchivo();
+  if(gAntes){ try{ falACliente(gAntes, campo, f[campo]); }catch(err){ console.error(err); } }
   if(["comentarios", "docnum", "tel", "cartaFecha"].includes(campo)) return;
   setTimeout(renderFallecidos, 150);
 }
 function falOnClick(e){
-  if(e.target.closest("[data-cli-del],[data-cli-jdel]")){ cliOnClick(e); setTimeout(renderFallecidos, 150); return; }
+  if(e.target.closest("[data-cli-del],[data-cli-jdel],[data-cli-jedit],[data-cli-eedit]")){ cliOnClick(e); setTimeout(renderFallecidos, 150); return; }
   const pj0 = e.target.closest("[data-pjn]");
   if(pj0){ try { navigator.clipboard.writeText(pj0.dataset.pjn); } catch(_) {} return; }
   if(e.target.closest("#falAgregar")){
@@ -5674,6 +5675,7 @@ function falJuiciosVisibles(juicios){
     return !dto || !juicios.some(o => completo(o) && falDtoNum(o.decreto) === dto);
   });
 }
+function falDtoTxt(d){ return falDtoNum(d) || String(d || "").replace(/^decreto\s*/i, "").trim(); }
 function falCausas(f, grupos){
   const normN = s => stripAccents(s || "").toUpperCase().replace(/[^A-Z]/g, "");
   const d = (f.docnum || "").replace(/\D/g, ""), nm = normN(f.nombre);
@@ -5685,13 +5687,15 @@ function falCausas(f, grupos){
   ];
   const visibles = falJuiciosVisibles(items);
   if(!visibles.length) return '<span class="muted">Sin expediente cargado</span>';
+  const bt = 'background:#fff;border:1px solid #cbd5e1;border-radius:4px;padding:0 5px;font-size:11px;cursor:pointer;margin-left:2px;';
+  const bd = bt + 'color:#b91c1c;border-color:#fca5a5;';
   return visibles.map(j => {
-    const dto = falDtoNum(j.decreto);
-    const lbl = `${dto ? `<b>DTO. ${dto}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}`;
+    const dto = falDtoTxt(j.decreto);
+    const lbl = `${dto ? `<b>DTO. ${esc(dto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}`;
     if(j.extra){
-      return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}<input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(j.extra.id)}" data-cli-campo="expte" value="${esc(j.expte)}" placeholder="Expte." style="width:90px;"> ${j.expte ? pjnLink(j.expte) : ""} <button type="button" data-cli-del="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:4px;padding:0 6px;font-size:11px;cursor:pointer;">✕</button></div>`;
+      return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${j.expte ? pjnLink(j.expte) : '<span class="muted">sin expte.</span>'} <button type="button" data-cli-eedit="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">✎</button> <button type="button" data-cli-del="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
     }
-    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}<input type="text" data-cli-clave="${esc(g.clave)}" data-cli-jk="${esc(j.jk)}" data-cli-campo="expte" value="${esc(j.expte)}" style="width:90px;"> ${pjnLink(j.expte)} <button type="button" data-cli-jdel="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:4px;padding:0 6px;font-size:11px;cursor:pointer;">✕</button></div>`;
+    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${pjnLink(j.expte)} <button type="button" data-cli-jedit="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">✎</button> <button type="button" data-cli-jdel="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
   }).join("");
 }
 function renderFallecidos(){
@@ -5835,6 +5839,21 @@ function cliOnClick(e){
     f.extras = f.extras || [];
     f.extras.push({id: "J" + Date.now() + Math.random().toString(36).slice(2, 6), expte: "", autos: "", decreto: "", juzgado: ""});
     cliGuardar(f); return;
+  }
+  const jed = e.target.closest("[data-cli-jedit]");
+  if(jed){
+    const nv = prompt("Número de expediente:", jed.dataset.expte || ""); if(nv === null) return;
+    const f = cliOverride(jed.dataset.cliClave); f.expOv = f.expOv || {};
+    const v = nv.trim(); f.expOv[jed.dataset.cliJedit] = v ? {expte: v} : {borrado: true};
+    cliGuardar(f); return;
+  }
+  const eed = e.target.closest("[data-cli-eedit]");
+  if(eed){
+    const nv = prompt("Número de expediente:", eed.dataset.expte || ""); if(nv === null) return;
+    const f = cliOverride(eed.dataset.cliClave);
+    const x = (f.extras || []).find(y => y.id === eed.dataset.cliEedit);
+    if(x){ x.expte = nv.trim(); cliGuardar(f); }
+    return;
   }
   const jdel = e.target.closest("[data-cli-jdel]");
   if(jdel){
