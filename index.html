@@ -5400,6 +5400,8 @@ function listaClientesEstudio(){
     if(ov && ov.dni) g.docnum = ov.dni;
     g.direccion = ov ? (ov.direccion || "") : "";
     g.extras = ov ? (ov.extras || []).filter(x => !x.borrado) : [];
+    const oj = (ov && ov.expOv) || {};
+    g.juicios = g.juicios.filter(j => !(oj[jkeyJ(j)] || {}).borrado).map(j => { const k = jkeyJ(j), o = oj[k]; return Object.assign({}, j, {jk: k}, (o && o.expte !== undefined) ? {expte: o.expte} : {}); });
     g.tel = g.telefonos.join(", ");
     const recs = falFilas().filter(f => { const d = (f.docnum || "").replace(/\D/g, ""); return (d && (g.docnum || "").replace(/\D/g, "") === d) || (normN(f.nombre) && normN(f.nombre) === normN(g.nombre)); });
     g.falRecs = recs;
@@ -5525,7 +5527,9 @@ function falOnChange(e){
   if(el.dataset.cliClave){ cliOnChange(e); setTimeout(renderFallecidos, 150); return; }
   if(!tr || !campo) return;
   const f = falBuscar(tr.dataset.fid); if(!f) return;
+  const gAntes = ["tel", "docnum", "nombre"].includes(campo) ? falClaveDe(f) : null;
   f[campo] = el.type === "checkbox" ? el.checked : el.value.trim();
+  if(gAntes) falACliente(gAntes, campo, f[campo]);
   if(campo === "nombre"){
     const g = falCatalogo().get(stripAccents(f.nombre).toUpperCase());
     if(g){ if(!f.docnum) f.docnum = g.docnum; if(!f.tel) f.tel = g.tel; }
@@ -5536,7 +5540,7 @@ function falOnChange(e){
   setTimeout(renderFallecidos, 150);
 }
 function falOnClick(e){
-  if(e.target.closest("[data-cli-del]")){ cliOnClick(e); setTimeout(renderFallecidos, 150); return; }
+  if(e.target.closest("[data-cli-del],[data-cli-jdel]")){ cliOnClick(e); setTimeout(renderFallecidos, 150); return; }
   const pj0 = e.target.closest("[data-pjn]");
   if(pj0){ try { navigator.clipboard.writeText(pj0.dataset.pjn); } catch(_) {} return; }
   if(e.target.closest("#falAgregar")){
@@ -5659,6 +5663,7 @@ function falAbrirCarta(id){
     window.print();
   };
 }
+function jkeyJ(j){ return [j.origen || "", j.expte || "", String(j.juicio || "").slice(0, 40)].join("|"); }
 function falDtoNum(s){ const m = String(s || "").match(/\d{3,4}\/\d{2}/); return m ? m[0] : ""; }
 // Oculta el expediente incompleto (número corto, ej. 6/17) si el mismo decreto ya tiene uno completo.
 function falJuiciosVisibles(juicios){
@@ -5675,7 +5680,7 @@ function falCausas(f, grupos){
   const g = grupos.find(x => (d && (x.docnum || "").replace(/\D/g, "") === d) || (nm && normN(x.nombre) === nm));
   if(!g) return '<span class="muted">Sin cliente vinculado</span>';
   const items = [
-    ...g.juicios.filter(j => j.expte).map(j => ({expte: j.expte, decreto: j.decreto, juzgado: j.juzgado, extra: null})),
+    ...g.juicios.filter(j => j.expte).map(j => ({expte: j.expte, decreto: j.decreto, juzgado: j.juzgado, jk: j.jk, extra: null})),
     ...(g.extras || []).map(x => ({expte: x.expte || "", decreto: x.decreto, juzgado: x.juzgado, extra: x}))
   ];
   const visibles = falJuiciosVisibles(items);
@@ -5686,7 +5691,7 @@ function falCausas(f, grupos){
     if(j.extra){
       return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}<input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(j.extra.id)}" data-cli-campo="expte" value="${esc(j.expte)}" placeholder="Expte." style="width:90px;"> ${j.expte ? pjnLink(j.expte) : ""} <button type="button" data-cli-del="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:4px;padding:0 6px;font-size:11px;cursor:pointer;">✕</button></div>`;
     }
-    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${pjnLink(j.expte)}</div>`;
+    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}<input type="text" data-cli-clave="${esc(g.clave)}" data-cli-jk="${esc(j.jk)}" data-cli-campo="expte" value="${esc(j.expte)}" style="width:90px;"> ${pjnLink(j.expte)} <button type="button" data-cli-jdel="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:4px;padding:0 6px;font-size:11px;cursor:pointer;">✕</button></div>`;
   }).join("");
 }
 function renderFallecidos(){
@@ -5764,7 +5769,35 @@ function cliOverride(clave){
   if(!f){ f = {clave, telefonos: null, direccion: null, nombre: null, dni: null, extras: []}; c.filas.push(f); }
   return f;
 }
-function cliGuardar(f){ f.mod = ahoraMs(); ARCHIVO[CDAT_ID].mod = f.mod; guardarArchivo(); renderClientesEstudio(); }
+function falClaveDe(f){
+  const normN = s => stripAccents(s || "").toUpperCase().replace(/[^A-Z]/g, "");
+  const d = (f.docnum || "").replace(/\D/g, ""), nm = normN(f.nombre);
+  const g = listaClientesEstudio().find(x => (d && (x.docnum || "").replace(/\D/g, "") === d) || (nm && normN(x.nombre) === nm));
+  return g ? g.clave : (d || nm);
+}
+// FALLECIDOS -> CLIENTES: teléfono, DNI o nombre cambiados en la fila se guardan en la ficha del cliente
+function falACliente(clave, campo, valor){
+  const ov = cliOverride(clave);
+  if(campo === "tel") ov.telefonos = String(valor || "").split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+  else if(campo === "docnum") ov.dni = String(valor || "").trim();
+  else if(campo === "nombre") ov.nombre = String(valor || "").trim();
+  cliGuardar(ov);
+}
+// CLIENTES -> FALLECIDOS: los datos guardados en la ficha del cliente se reflejan en sus registros de FALLECIDOS
+function falDesdeCli(clave){
+  const ov = ((ARCHIVO[CDAT_ID] || {}).filas || []).find(x => x.clave === clave && !x.borrado);
+  if(!ov) return;
+  const g = listaClientesEstudio().find(x => x.clave === clave);
+  if(!g || !(g.falRecs || []).length) return;
+  let cambio = false;
+  g.falRecs.forEach(r => {
+    if(Array.isArray(ov.telefonos)){ const t = ov.telefonos.join(", "); if(r.tel !== t){ r.tel = t; cambio = true; } }
+    if(ov.dni && r.docnum !== ov.dni){ r.docnum = ov.dni; cambio = true; }
+    if(ov.nombre && r.nombre !== ov.nombre){ r.nombre = ov.nombre; cambio = true; }
+  });
+  if(cambio){ ARCHIVO[FAL_ID].mod = ahoraMs(); guardarArchivo(); }
+}
+function cliGuardar(f){ f.mod = ahoraMs(); ARCHIVO[CDAT_ID].mod = f.mod; guardarArchivo(); falDesdeCli(f.clave); renderClientesEstudio(); }
 function cliOnChange(e){
   const el = e.target, clave = el.dataset.cliClave, campo = el.dataset.cliCampo, extraId = el.dataset.cliExtra;
   if(el.dataset.cliFal){
@@ -5774,6 +5807,12 @@ function cliOnChange(e){
   }
   if(!clave || !campo) return;
   const f = cliOverride(clave);
+  if(el.dataset.cliJk){
+    f.expOv = f.expOv || {};
+    const v = el.value.trim();
+    f.expOv[el.dataset.cliJk] = v ? Object.assign({}, f.expOv[el.dataset.cliJk] || {}, {expte: v}) : {borrado: true};
+    cliGuardar(f); return;
+  }
   if(extraId){
     f.extras = f.extras || [];
     let x = f.extras.find(y => y.id === extraId);
@@ -5795,6 +5834,13 @@ function cliOnClick(e){
     const f = cliOverride(add.dataset.cliAdd);
     f.extras = f.extras || [];
     f.extras.push({id: "J" + Date.now() + Math.random().toString(36).slice(2, 6), expte: "", autos: "", decreto: "", juzgado: ""});
+    cliGuardar(f); return;
+  }
+  const jdel = e.target.closest("[data-cli-jdel]");
+  if(jdel){
+    const f = cliOverride(jdel.dataset.cliClave);
+    f.expOv = f.expOv || {};
+    f.expOv[jdel.dataset.cliJdel] = {borrado: true};
     cliGuardar(f); return;
   }
   const del = e.target.closest("[data-cli-del]");
