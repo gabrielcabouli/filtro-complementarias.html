@@ -2249,7 +2249,7 @@ function migrarArchivo(A){
   Object.values(A).forEach(c => {
     if(c.mod == null) c.mod = Date.parse(c.actualizado || "") || 0;
     (c.filas || []).forEach(f => {
-      if(!f._k) f._k = claveFila(f); if(f.mod == null) f.mod = 0;
+      if(!f._k && c.id !== FAL_ID) f._k = claveFila(f); if(f.mod == null) f.mod = 0;
       // correccion: filas guardadas con el bruto puesto como descuento y neto en 0 (listados sin descuentos)
       if(f.bruto > 0 && Math.abs((f.desc || 0) - f.bruto) < 0.02 && !f.neto){ f.desc = 0; f.neto = f.bruto; f.mod = Date.now(); }
     });
@@ -5441,7 +5441,7 @@ function renderClientesEstudio(){
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="dni" value="${esc(g.docnum || "")}" style="width:90px;"></td>
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="telefonos" value="${esc((g.telefonos || []).join(", "))}" placeholder="Agregar teléfono" style="width:190px;">${(g.telefonos || []).map(t => { const w = waNumero(t); return w ? `<br><a href="https://wa.me/${w}" target="_blank" rel="noopener" style="font-size:12px;">💬 WhatsApp ${esc(t)}</a>` : ""; }).join("")}</td>
       <td><input type="text" data-cli-clave="${esc(g.clave)}" data-cli-campo="direccion" value="${esc(g.direccion || "")}" placeholder="Agregar dirección" style="width:230px;"></td>
-      <td>${g.juicios.length ? "" : '<span class="muted">Sin juicios cargados</span>'}${g.juicios.map(j => `<div class="muted" style="padding:3px 0;font-size:13px;">${j.decreto ? `<b>${esc(j.decreto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${j.expte ? `Expte. ${pjnLink(j.expte)} · ` : ""}${esc(j.juicio || "")} <i>(${esc(j.origen)})</i></div>`).join("")}${(g.extras || []).map(x => `<div style="padding:4px 0;border-top:1px dashed #e2e8f0;display:flex;flex-direction:column;gap:4px;">
+      <td>${g.juicios.length ? "" : '<span class="muted">Sin juicios cargados</span>'}${g.juicios.map(j => `<div class="muted" style="padding:3px 0;font-size:13px;">${j.decreto ? `<b>DTO. ${esc(j.decreto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${j.expte ? `Expte. ${pjnLink(j.expte)} · ` : ""}${esc(j.juicio || "")} <i>(${esc(j.origen)})</i></div>`).join("")}${(g.extras || []).map(x => `<div style="padding:4px 0;border-top:1px dashed #e2e8f0;display:flex;flex-direction:column;gap:4px;">
           <input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(x.id)}" data-cli-campo="autos" value="${esc(x.autos || "")}" placeholder="Autos (carátula)" style="width:100%;">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <input type="text" data-cli-clave="${esc(g.clave)}" data-cli-extra="${esc(x.id)}" data-cli-campo="expte" value="${esc(x.expte || "")}" placeholder="Expte." style="width:110px;">${x.expte ? " " + pjnLink(x.expte) : ""}
@@ -5531,8 +5531,8 @@ function falOnChange(e){
   }
   f.mod = ahoraMs(); ARCHIVO[FAL_ID].mod = f.mod;
   guardarArchivo();
-  if(campo === "cartaFecha") return;
-  renderFallecidos();
+  if(["comentarios", "docnum", "tel", "cartaFecha"].includes(campo)) return;
+  setTimeout(renderFallecidos, 150);
 }
 function falOnClick(e){
   const pj0 = e.target.closest("[data-pjn]");
@@ -5663,7 +5663,7 @@ function falCausas(f, grupos){
   const g = grupos.find(x => (d && (x.docnum || "").replace(/\D/g, "") === d) || (nm && normN(x.nombre) === nm));
   if(!g) return '<span class="muted">Sin cliente vinculado</span>';
   const lineas = [];
-  g.juicios.forEach(j => { if(j.expte) lineas.push(`<div style="padding:3px 0;font-size:13px;">${j.decreto ? `<b>${esc(j.decreto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${pjnLink(j.expte)}</div>`); });
+  g.juicios.forEach(j => { if(j.expte) lineas.push(`<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${j.decreto ? `<b>DTO. ${esc(j.decreto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}${pjnLink(j.expte)}</div>`); });
   (g.extras || []).forEach(x => { if(x.expte) lineas.push(`<div style="padding:3px 0;font-size:13px;">${pjnLink(x.expte)}</div>`); });
   return lineas.length ? lineas.join("") : '<span class="muted">Sin expediente cargado</span>';
 }
@@ -6105,7 +6105,7 @@ function combinarArchivos(A, B){
     if(!b){ out[id] = a; return; }
     const base = (b.mod || 0) > (a.mod || 0) ? b : a;
     if(base.borrado){ out[id] = base; return; }          // la eliminacion mas reciente gana
-    const filas = [], idx = new Map(), kf = f => f._k || f.id;
+    const filas = [], idx = new Map(), kf = f => (id === FAL_ID ? f.id : (f._k || f.id));
     (a.borrado ? [] : (a.filas || [])).forEach(f => { idx.set(kf(f), filas.length); filas.push(f); });
     (b.borrado ? [] : (b.filas || [])).forEach(f => {
       if(idx.has(kf(f))){ const j = idx.get(kf(f)); if((f.mod || 0) > (filas[j].mod || 0)) filas[j] = f; }
@@ -6119,7 +6119,7 @@ function firmaArchivo(A){
   return Object.keys(A || {}).sort().map(id => {
     const c = A[id];
     return id + ":" + (c.mod || 0) + ":" + (c.borrado ? 1 : 0) + ":" +
-      (c.filas || []).map(f => (f._k || f.id) + "@" + (f.mod || 0) + (f.borrado ? "x" : "")).sort().join(",");
+      (c.filas || []).map(f => ((id === FAL_ID ? f.id : (f._k || f.id))) + "@" + (f.mod || 0) + (f.borrado ? "x" : "")).sort().join(",");
   }).join(";");
 }
 
