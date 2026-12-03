@@ -5675,6 +5675,7 @@ function falJuiciosVisibles(juicios){
     return !dto || !juicios.some(o => completo(o) && falDtoNum(o.decreto) === dto);
   });
 }
+const FAL_LAPIZ = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 function falDtoTxt(d){ return falDtoNum(d) || String(d || "").replace(/^decreto\s*/i, "").trim(); }
 function falCausas(f, grupos){
   const normN = s => stripAccents(s || "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -5693,9 +5694,9 @@ function falCausas(f, grupos){
     const dto = falDtoTxt(j.decreto);
     const lbl = `${dto ? `<b>DTO. ${esc(dto)}</b> · ` : ""}${j.juzgado ? `Juz. ${esc(j.juzgado)} · ` : ""}`;
     if(j.extra){
-      return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${j.expte ? pjnLink(j.expte) : '<span class="muted">sin expte.</span>'} <button type="button" data-cli-eedit="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">✎</button> <button type="button" data-cli-del="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
+      return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${j.expte ? pjnLink(j.expte) : '<span class="muted">sin expte.</span>'} <button type="button" data-cli-eedit="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">${FAL_LAPIZ}</button> <button type="button" data-cli-del="${esc(j.extra.id)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
     }
-    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${pjnLink(j.expte)} <button type="button" data-cli-jedit="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">✎</button> <button type="button" data-cli-jdel="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
+    return `<div style="padding:3px 0;font-size:13px;white-space:nowrap;">${lbl}${pjnLink(j.expte)} <button type="button" data-cli-jedit="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" data-expte="${esc(j.expte)}" title="Editar expediente" style="${bt}">${FAL_LAPIZ}</button> <button type="button" data-cli-jdel="${esc(j.jk)}" data-cli-clave="${esc(g.clave)}" title="Eliminar este expediente" style="${bd}">✕</button></div>`;
   }).join("");
 }
 function renderFallecidos(){
@@ -5722,7 +5723,7 @@ function renderFallecidos(){
   const filasHTML = filas.map(f => `<tr data-fid="${esc(f.id)}">
       <td><input type="text" data-campo="nombre" list="falLista" value="${esc(f.nombre || "")}" placeholder="Elegir o escribir" style="width:200px;"></td>
       <td><input type="text" data-campo="docnum" value="${esc(f.docnum || "")}" style="width:90px;"></td>
-      <td><input type="text" data-campo="tel" value="${esc(f.tel || "")}" style="width:120px;"></td>
+      <td><input type="text" data-campo="tel" value="${esc(f.tel || "")}" style="width:190px;"></td>
       <td style="text-align:left;"><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">${chk(f, "llamado", "Llamado")}${chk(f, "comunicado", "Se comunicó")}${chk(f, "documental", "Envió documental")}</div></td>
       <td><input type="date" data-campo="cartaFecha" value="${esc(f.cartaFecha || "")}" style="width:150px;"></td>
       <td><textarea data-campo="comentarios" rows="3" style="width:260px;">${esc(f.comentarios || "")}</textarea></td>
