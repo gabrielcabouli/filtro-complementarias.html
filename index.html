@@ -467,7 +467,7 @@
   <button class="tab" data-tab="tabEmbargos">⚖️ EMBARGOS <span id="embAvisos" class="tab-count deu"></span></button>
   <button class="tab" data-tab="tabClientes">👥 CLIENTES DEL ESTUDIO</button>
   <button class="tab" data-tab="tabFallecidos">🕊️ FALLECIDOS</button>
-  <button class="tab" data-tab="tabRecibos">🧾 GENERAR RECIBO DE PAGO</button>
+  <button class="tab" data-tab="tabRecibos">🧾 RECIBOS DE PAGO</button>
   <button class="secondary mini" id="btnBloquear" style="margin-left:auto; align-self:center;" title="Cierra el programa; para volver a entrar pide la contraseña">🔒 Bloquear</button>
 </div>
 <div id="tabFiltro">
@@ -2259,7 +2259,7 @@ function migrarArchivo(A){
 }
 const ahoraMs = () => Date.now();
 function filasVivas(c){ return ordenarFilasAlfabetico((c.filas || []).filter(f => !f.borrado)); }
-function compsVivas(){ return Object.values(ARCHIVO).filter(c => !c.borrado && c.id !== CEL_ID && c.id !== TRANSF_ID && c.id !== CUENTAS_ID && c.id !== EMB_ID && c.id !== LIS_ID && c.id !== FAL_ID && c.id !== CDAT_ID); }
+function compsVivas(){ return Object.values(ARCHIVO).filter(c => !c.borrado && c.id !== CEL_ID && c.id !== TRANSF_ID && c.id !== CUENTAS_ID && c.id !== RCB_ID && c.id !== EMB_ID && c.id !== LIS_ID && c.id !== FAL_ID && c.id !== CDAT_ID); }
 let _guardarTimer = null;
 let _desdeNube = false;   // true cuando el guardado local viene de una bajada de la nube (no hace falta volver a subir)
 function guardarArchivo(){
@@ -2883,7 +2883,7 @@ function renderEmbargos(){
       <td><label><input type="checkbox" data-emb="contador" data-k="${k}" ${f.contador ? "checked" : ""}> Contador</label></td>
       <td><label><input type="checkbox" data-emb="rep" data-k="${k}" ${f.rep ? "checked" : ""} ${abonado ? "" : "disabled"}> HONORARIOS REPARTIDOS</label></td>
       <td><button type="button" class="btn-ver-rep" data-embver="${k}">VER REPARTO HONORARIOS</button></td>
-      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embaviso="${k}" style="margin:3px 0;">📣 AVISO EMBARGO</button><br><button type="button" class="mini" data-embcopy="${k}" style="margin:6px 0 3px;">📋 AVISO HONORARIOS</button><br><button type="button" class="mini" data-embrec="${k}" style="margin:6px 0 3px;">🧾 RECIBO</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
+      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embaviso="${k}" style="margin:3px 0;">📣 AVISO EMBARGO</button><br><button type="button" class="mini" data-embcopy="${k}" style="margin:6px 0 3px;">📋 AVISO HONORARIOS</button><br><button type="button" class="mini" data-embrec="${k}" style="margin:6px 0 3px;">🧾 RECIBO DE PAGO</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
       <td><input type="date" data-emb="fechaOficio" data-k="${k}" value="${esc(f.fechaOficio || "")}"></td>
       <td><label><input type="checkbox" data-emb="comunicado" data-k="${k}" ${f.comunicado ? "checked" : ""}> Comunicado</label></td>
       <td><button class="danger" data-embdel="${k}">Borrar</button></td></tr>`;
@@ -3304,6 +3304,7 @@ function embCambiar(el){
   }
   c.filas[i] = Object.assign({}, f, cambios, {mod: ahoraMs()});
   c.mod = ahoraMs();
+  if(["autos", "expte", "decreto"].includes(campo)) rcbGuardar(reciboClave(c.filas[i].name, c.filas[i].docnum), {juicio: c.filas[i].autos || "", expte: c.filas[i].expte || "", decreto: c.filas[i].decreto || ""});
   if(campo === "abono") propagarClienteCampo(c.filas[i], "hon");
   guardarArchivo();
   renderEmbargos();
@@ -5029,7 +5030,17 @@ function generarRecibo(d){
 const GASTOS_CONTABLE = 150000;
 const DECRETOS_RECIBO = ["DECRETO 380/17", "DECRETO 2140/13", "DECRETO 2744/93"];
 function claveDecreto(t){ const m = /(2140|380|2744)/.exec(t || ""); return m ? m[1] : ""; }
-// ---------- RECIBO DE PAGO desde EMBARGOS y desde la pestaña GENERAR RECIBO DE PAGO ----------
+// ---------- RECIBOS DE PAGO guardados (se sincronizan en todo el sistema) ----------
+const RCB_ID = "__recibos__";
+function rcbStore(){ if(!ARCHIVO[RCB_ID]) ARCHIVO[RCB_ID] = {id: RCB_ID, complementaria: "", anio: "", fechaPago: "", mod: ahoraMs(), filas: []}; return ARCHIVO[RCB_ID]; }
+function reciboClave(nombre, docnum){ const d = String(docnum || "").replace(/\D/g, ""); return d ? "D" + d : "N" + falNormN(nombre || ""); }
+function rcbGet(clave){ return (rcbStore().filas || []).find(x => x._k === clave && !x.borrado) || null; }
+function rcbGuardar(clave, datos){
+  const c = rcbStore(); let f = c.filas.find(x => x._k === clave);
+  if(!f){ f = {_k: clave, id: clave}; c.filas.push(f); }
+  Object.assign(f, datos, {mod: ahoraMs()}); c.mod = ahoraMs(); guardarArchivo();
+}
+// ---------- RECIBO DE PAGO desde EMBARGOS y desde la pestaña RECIBOS DE PAGO ----------
 function embClienteDe(f){
   const d = (f.docnum || "").replace(/\D/g, ""), nm = falNormN(f.name);
   return listaClientesEstudio().find(x => d ? (x.docnum || "").replace(/\D/g, "") === d : falNormN(x.nombre) === nm) || null;
@@ -5039,7 +5050,7 @@ function embAbrirRecibo(k){
   const g = embClienteDe(f);
   const cars = (g ? g.juicios || [] : []).filter(j => j.origen !== "EMBARGOS" && j.juicio)
     .map(j => ({decreto: j.decreto || "", juicio: j.juicio, expte: j.expte || "", texto: j.juicio + (j.expte ? " — Expte. " + j.expte : "")}));
-  abrirRecibo(null, f, null, {cars, onDatos: d => embGuardarCausaRecibo(k, d)});
+  abrirRecibo(null, f, null, {cars, clave: reciboClave(f.name, f.docnum), onDatos: d => embGuardarCausaRecibo(k, d)});
 }
 function embGuardarCausaRecibo(k, d){
   // la causa del recibo (autos, expte, decreto) se sincroniza con la fila de EMBARGOS
@@ -5048,29 +5059,56 @@ function embGuardarCausaRecibo(k, d){
   const dto = falDtoNum(d.decreto); if(dto) f.decreto = dto;
   f.mod = ahoraMs(); c.mod = ahoraMs(); guardarArchivo(); renderEmbargos();
 }
+function juiciosDeLaBase(){
+  const out = [];
+  listaClientesEstudio().forEach(g => (g.juicios || []).forEach(j => { if(j.juicio) out.push({nombre: g.nombre || "", docnum: g.docnum || "", juicio: j.juicio, expte: j.expte || "", decreto: j.decreto || "", juzgado: j.juzgado || ""}); }));
+  return out;
+}
+function reciboCars(g){ return ((g && g.juicios) || []).filter(j => j.juicio).map(j => ({decreto: j.decreto || "", juicio: j.juicio, expte: j.expte || "", texto: j.juicio + (j.expte ? " — Expte. " + j.expte : "")})); }
+function reciboTel(g){ return g ? (Array.isArray(g.telefonos) ? g.telefonos.join(", ") : (g.telefonos || "")) : ""; }
 function abrirReciboCliente(g){
   if(!g) return;
-  const cars = (g.juicios || []).filter(j => j.juicio)
-    .map(j => ({decreto: j.decreto || "", juicio: j.juicio, expte: j.expte || "", texto: j.juicio + (j.expte ? " — Expte. " + j.expte : "")}));
-  const tel = Array.isArray(g.telefonos) ? g.telefonos.join(", ") : (g.telefonos || "");
-  abrirRecibo(null, {name: g.nombre || "", docnum: g.docnum || "", bruto: 0, pct: 20, telefono: tel}, null, {cars});
+  abrirRecibo(null, {name: g.nombre || "", docnum: g.docnum || "", bruto: 0, pct: 20, telefono: reciboTel(g)}, null, {cars: reciboCars(g), clave: reciboClave(g.nombre, g.docnum)});
+}
+function abrirReciboGuardado(clave){
+  const r = rcbGet(clave) || {};
+  const dd = String(r.dni || "").replace(/\D/g, "");
+  const g = listaClientesEstudio().find(x => dd ? (x.docnum || "").replace(/\D/g, "") === dd : (!r.nombre ? false : falNormN(x.nombre) === falNormN(r.nombre))) || null;
+  abrirRecibo(null, {name: r.nombre || "", docnum: r.dni || "", bruto: 0, pct: 20, telefono: reciboTel(g)}, null, {cars: reciboCars(g), clave});
+}
+function abrirReciboSinCliente(){
+  abrirRecibo(null, {name: "", docnum: "", bruto: 0, pct: 20, telefono: ""}, null, {cars: [], clave: "S" + Date.now()});
 }
 function recibosRenderTab(){
   const cont = document.getElementById("tabRecibos"); if(!cont) return;
-  cont.innerHTML = `<div class="panel"><div><b style="font-size:16px;">🧾 Generar recibo de pago</b>
-    <div class="sub" style="margin:4px 0 0;">Buscá al cliente de la base y armá su recibo. Usa los juicios cargados en CLIENTES DEL ESTUDIO; no depende de complementarias ni de embargos.</div></div>
-    <div style="margin-top:12px;"><label>Cliente (nombre o DNI)<input type="text" id="recBuscar" placeholder="Escribí al menos 2 letras" autocomplete="off" style="width:320px;"></label></div>
+  cont.innerHTML = `<div class="panel"><div><b style="font-size:16px;">🧾 Recibos de pago</b>
+    <div class="sub" style="margin:4px 0 0;">Armá recibos para clientes de la base o para personas que no son clientes. Lo que cargues queda guardado y se sincroniza con EMBARGOS y el resto del sistema.</div></div>
+    <div class="row" style="gap:10px;margin-top:12px;align-items:flex-end;flex-wrap:wrap;">
+      <label>Buscar (nombre o DNI)<input type="text" id="recBuscar" placeholder="Escribí al menos 2 letras" autocomplete="off" style="width:320px;"></label>
+      <button type="button" class="btn-recibo" id="recSinCliente" style="width:auto;margin:0;">➕ RECIBO SIN CLIENTE</button>
+    </div>
     <div id="recResultados" style="margin-top:10px;"></div></div>`;
-  let res = [];
   const inp = cont.querySelector("#recBuscar"), out = cont.querySelector("#recResultados");
-  inp.addEventListener("input", () => {
+  let cli = [];
+  const pintar = () => {
     const q = inp.value.trim(), dig = q.replace(/\D/g, "");
-    if(q.length < 2 && !dig){ out.innerHTML = ""; return; }
-    res = listaClientesEstudio().filter(g => g.nombre && (buscaCoincide(g.nombre, q) || (dig && (g.docnum || "").replace(/\D/g, "").includes(dig)))).slice(0, 30);
-    out.innerHTML = res.length ? res.map((g, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #e2e8f0;"><div><b>${esc(g.nombre)}</b> <span class="muted">DNI ${esc(g.docnum || "s/DNI")} · ${(g.juicios || []).length} juicio(s)</span></div><button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recgen="${i}">🧾 GENERAR RECIBO</button></div>`).join("")
-      : `<div class="muted">Sin coincidencias en la base.</div>`;
+    const coincide = (nombre, docnum) => (!q && !dig) || buscaCoincide(nombre || "", q) || (dig && String(docnum || "").replace(/\D/g, "").includes(dig));
+    const guardados = (rcbStore().filas || []).filter(r => !r.borrado && (r.nombre || r.dni) && coincide(r.nombre, r.dni)).sort((a, b) => (b.mod || 0) - (a.mod || 0)).slice(0, 40);
+    cli = (q.length >= 2 || dig) ? listaClientesEstudio().filter(g => g.nombre && coincide(g.nombre, g.docnum)).slice(0, 20) : [];
+    const fila = (titulo, sub, boton) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #e2e8f0;"><div><b>${esc(titulo)}</b> <span class="muted">${sub}</span></div>${boton}</div>`;
+    let html = "";
+    if(cli.length) html += `<div class="muted" style="font-size:12px;margin:4px 0;">CLIENTES DE LA BASE</div>` + cli.map((g, i) => fila(g.nombre, `DNI ${esc(g.docnum || "s/DNI")} · ${(g.juicios || []).length} juicio(s)`, `<button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recgen="${i}">🧾 GENERAR RECIBO</button>`)).join("");
+    if(guardados.length) html += `<div class="muted" style="font-size:12px;margin:8px 0 4px;">RECIBOS GUARDADOS</div>` + guardados.map(r => fila(r.nombre || "(sin nombre)", `DNI ${esc(r.dni || "s/DNI")} · ${esc(r.decreto || "sin decreto")}${r.importe ? " · $ " + esc(r.importe) : ""}`, `<button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recab="${esc(r._k)}">✏️ ABRIR</button>`)).join("");
+    out.innerHTML = html || (q ? `<div class="muted">Sin coincidencias.</div>` : "");
+  };
+  inp.addEventListener("input", pintar);
+  pintar();
+  cont.querySelector("#recSinCliente").addEventListener("click", abrirReciboSinCliente);
+  out.addEventListener("click", e => {
+    const a = e.target.closest("[data-recgen]"), b = e.target.closest("[data-recab]");
+    if(a) abrirReciboCliente(cli[+a.dataset.recgen]);
+    else if(b) abrirReciboGuardado(b.dataset.recab);
   });
-  out.addEventListener("click", e => { const b = e.target.closest("[data-recgen]"); if(b) abrirReciboCliente(res[+b.dataset.recgen]); });
 }
 function abrirRecibo(c, f, clave, ext){
   if(!ext && !juicioElegidoOk(f)) return;
@@ -5084,6 +5122,17 @@ function abrirRecibo(c, f, clave, ext){
     decreto: dec0, juicio: ext ? (f.autos || c0.juicio || "") : (c0.juicio || ""), expte: ext ? (f.expte || c0.expte || "") : (c0.expte || ""), gastos: false,
     importe: ext ? fmtMoney((f.bruto || 0) * (f.pct === 15 ? 0.15 : 0.20)).replace(/^\$\s*/, "") : (f.honRecibo != null ? fmtMoney(f.honRecibo) : fmtMoney((f.bruto || 0) * 0.20)).replace(/^\$\s*/, ""), concepto: "honorarios profesionales", adicional: ""
   };
+  const rk = ext && ext.clave ? ext.clave : reciboClave(f.name, f.docnum);
+  const guardado = rcbGet(rk);
+  if(guardado){
+    if(guardado.nombre) d.nombre = guardado.nombre;
+    if(guardado.dni != null) d.dni = guardado.dni;
+    if(guardado.decreto) d.decreto = guardado.decreto;
+    if(guardado.juicio != null) d.juicio = guardado.juicio;
+    if(guardado.expte != null) d.expte = guardado.expte;
+    if(guardado.importe) d.importe = guardado.importe;
+    d.gastos = !!guardado.gastos; d.adicional = guardado.adicional || "";
+  }
   const impInicial = d.importe;
   const tel = telefonosUnicos(f.telefono || "").find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono || "").find(x => x.a.link);
   const m = document.createElement("div"); m.className = "modal-fondo";
@@ -5106,7 +5155,8 @@ function abrirRecibo(c, f, clave, ext){
           <label style="flex:1;">Importe ($)<input data-r="importe" value="${esc(d.importe)}"></label>
           <label style="flex:1.4;">Concepto<input data-r="concepto" value="${esc(d.concepto)}"></label>
         </div>
-        <label>Juicio (opcional)<input data-r="juicio" value="${esc(d.juicio)}"></label>
+        <label>Juicio (opcional)<input data-r="juicio" value="${esc(d.juicio)}" autocomplete="off" placeholder="Buscá por carátula o expte. en toda la base"></label>
+        <div id="recJuiSug" style="display:none;max-height:200px;overflow:auto;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"></div>
         <div class="recibo-hint" id="recJuiHint"></div>
         <label class="recibo-gastos"><input type="checkbox" data-gastos="1"> <b>ABONA GASTOS DE ESTUDIO CONTABLE</b> <span>(+ ${fmtMoney(GASTOS_CONTABLE)})</span></label>
         <label>Texto adicional (opcional)<textarea data-r="adicional" rows="3" placeholder="Ej.: Se deja constancia que con el presente pago queda cancelado…">${esc(d.adicional)}</textarea></label>
@@ -5125,6 +5175,7 @@ function abrirRecibo(c, f, clave, ext){
   </div>`;
   let t = null;
   const refrescar = async () => {
+    rcbGuardar(rk, {nombre: d.nombre, dni: d.dni, decreto: d.decreto, juicio: d.juicio, expte: d.expte, importe: d.importe, gastos: !!d.gastos, adicional: d.adicional || ""});
     if(ext){ if(ext.onDatos) ext.onDatos(d); } else if(clave && d.importe !== impInicial) guardarHonRecibo(c, clave, leerImporte(d.importe));
     const tot = leerImporte(d.importe) + (d.gastos ? GASTOS_CONTABLE : 0);
     m.querySelector("#recTotal").innerHTML = d.gastos
@@ -5150,7 +5201,30 @@ function abrirRecibo(c, f, clave, ext){
     m.querySelector('[data-r="importe"]').value = d.importe; marcarPct(); refrescar();
   }));
   marcarPct();
+  const jui = m.querySelector('[data-r="juicio"]'), sug = m.querySelector("#recJuiSug"), base = juiciosDeLaBase();
+  let sel = [];
+  jui.addEventListener("input", () => {
+    const q = jui.value.trim();
+    if(q.length < 3){ sug.style.display = "none"; return; }
+    sel = base.filter(j => buscaCoincide(`${j.juicio} ${j.expte} ${j.nombre}`, q)).slice(0, 12);
+    if(!sel.length){ sug.style.display = "none"; return; }
+    sug.innerHTML = sel.map((j, i) => `<div data-juisel="${i}" style="padding:6px 10px;cursor:pointer;font-size:12.5px;border-bottom:1px solid #f1f5f9;"><b>${esc(j.juicio)}</b><br><span class="muted">Expte. ${esc(j.expte || "s/expte")} · ${esc(j.decreto || "")} · Juz. ${esc(j.juzgado || "?")} · ${esc(j.nombre)}</span></div>`).join("");
+    sug.style.display = "block";
+  });
+  sug.addEventListener("mousedown", e => {
+    const el = e.target.closest("[data-juisel]"); if(!el) return; e.preventDefault();
+    const j = sel[+el.dataset.juisel];
+    d.juicio = j.juicio; d.expte = j.expte;
+    const dto = DECRETOS_RECIBO.find(x => claveDecreto(x) === claveDecreto(j.decreto));
+    if(dto){ d.decreto = dto; m.querySelector("[data-dec]").value = dto; }
+    if(!String(d.nombre || "").trim()){ d.nombre = nombreLindo(j.nombre); m.querySelector('[data-r="nombre"]').value = d.nombre; }
+    if(!String(d.dni || "").trim()){ d.dni = j.docnum; m.querySelector('[data-r="dni"]').value = d.dni; }
+    jui.value = j.juicio; sug.style.display = "none";
+    refrescar();
+  });
+  jui.addEventListener("blur", () => setTimeout(() => { sug.style.display = "none"; }, 150));
   m.querySelector("[data-gastos]").addEventListener("change", e => { d.gastos = e.target.checked; refrescar(); });
+
   m.querySelector('[data-a="cerrar"]').addEventListener("click", () => m.remove());
   m.querySelector('[data-a="bajar"]').addEventListener("click", () => { const {blob, archivo} = generarRecibo(d); bajarBlob(blob, archivo); });
   m.querySelector('[data-a="copiar"]').addEventListener("click", () => {
