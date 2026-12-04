@@ -3211,12 +3211,27 @@ function embCambiar(el){
   else if(campo === "comunicado"){ cambios.comunicado = el.checked; }
   else if(campo === "fechaOficio"){ cambios.fechaOficio = el.value || ""; }
   else { cambios[campo] = el.value.trim(); }   // name, docnum, expte, comentarios
+  if(campo === "decreto" || campo === "expte"){
+    const sug = embSugerirCausa(f, "decreto" in cambios ? cambios.decreto : f.decreto, "expte" in cambios ? cambios.expte : f.expte);
+    if(sug){ cambios.autos = sug.juicio; if(sug.juzgado) cambios.juzgado = String(sug.juzgado); }
+  }
   c.filas[i] = Object.assign({}, f, cambios, {mod: ahoraMs()});
   c.mod = ahoraMs();
   if(campo === "abono") propagarClienteCampo(c.filas[i], "hon");
   guardarArchivo();
   renderEmbargos();
   try{ if(document.getElementById("tabTransf").style.display !== "none") renderTransf(); }catch(_){}
+}
+// Al elegir decreto (o expte) en EMBARGOS, toma la carátula y el juzgado del juicio del cliente con ese decreto.
+function embSugerirCausa(f, decreto, expte){
+  const dto = falDtoNum(decreto); if(!dto) return null;
+  const d = (f.docnum || "").replace(/\D/g, ""), nm = falNormN(f.name);
+  const g = listaClientesEstudio().find(x => d ? (x.docnum || "").replace(/\D/g, "") === d : falNormN(x.nombre) === nm);
+  if(!g) return null;
+  const cands = (g.juicios || []).filter(j => j.origen !== "EMBARGOS" && falDtoNum(j.decreto) === dto && j.juicio);
+  const exacto = expte ? cands.find(j => String(j.expte || "").trim() === String(expte).trim()) : null;
+  const pick = exacto || (cands.length === 1 ? cands[0] : null);
+  return pick ? {juicio: pick.juicio, juzgado: pick.juzgado || ""} : null;
 }
 function embBorrar(k){
   const c = asegurarEmb();
