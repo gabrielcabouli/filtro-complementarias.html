@@ -2891,7 +2891,7 @@ function renderEmbargos(){
       <div><b style="font-size:16px;">⚖️ Embargos</b>
         <div class="sub" style="margin:4px 0 0;">Casos donde el estudio cobra por embargo. Se reparten igual que las complementarias. Podés elegir 15% o 20% en cada caso y editar cualquier dato.</div></div>
       <div class="tr-form" style="margin-top:12px;">
-        <label>Cliente<input type="text" id="embNombre" placeholder="Apellido y nombre"></label>
+        <label style="position:relative;">Cliente<input type="text" id="embNombre" placeholder="Apellido y nombre" autocomplete="off"><div id="embSugNombre" style="display:none;position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid #cbd5e1;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.12);z-index:50;max-height:260px;overflow:auto;"></div></label>
         <label>DNI<input type="text" id="embDni"></label>
         <label>Juzgado<select id="embJuzgado"><option value="">—</option>${juzOpts("")}</select></label>
         <label>Tipo<select id="embTipo"><option value="particular">Particular</option><option value="mutual">Mutual (9%)</option></select></label>
@@ -3126,7 +3126,55 @@ function textoHonorariosCliente(f){
     pagado ? "Estado: honorarios abonados." : "Estado: honorarios adeudados, pendientes de pago."
   ].filter(Boolean).join("\n");
 }
+// Buscador de clientes en el formulario manual de EMBARGOS: al elegir uno completa nombre, DNI y, si tiene un único juicio, decreto/expte/autos/juzgado.
+function engancharBuscadorClienteEmb(){
+  const nom = document.getElementById("embNombre"), dni = document.getElementById("embDni"), lista = document.getElementById("embSugNombre");
+  if(!nom || !dni || !lista) return;
+  let res = [];
+  const ocultar = () => { lista.style.display = "none"; };
+  const elegir = g => {
+    nom.value = g.nombre || ""; embForm.nombre = nom.value;
+    dni.value = g.docnum || ""; embForm.dni = dni.value;
+    const conDto = (g.juicios || []).filter(j => j.origen !== "EMBARGOS" && falDtoNum(j.decreto) && j.juicio);
+    const dtos = [...new Set(conDto.map(j => falDtoNum(j.decreto)))];
+    if(conDto.length === 1 && dtos.length === 1){
+      const j = conDto[0];
+      const dsel = document.getElementById("embDecreto"); if(dsel){ dsel.value = dtos[0]; embForm.decreto = dsel.value; }
+      const ex = document.getElementById("embExpte"); if(ex && !ex.value.trim() && j.expte){ ex.value = j.expte; embForm.expte = ex.value; }
+      const au = document.getElementById("embAutos"); if(au && !au.value.trim() && j.juicio){ au.value = j.juicio; embForm.autos = au.value; }
+      const jz = document.getElementById("embJuzgado"); if(jz && !jz.value && j.juzgado){ jz.value = String(j.juzgado); embForm.juzgado = jz.value; }
+    }
+    ocultar();
+  };
+  nom.addEventListener("input", () => {
+    const q = nom.value.trim();
+    if(q.length < 2){ ocultar(); return; }
+    res = listaClientesEstudio().filter(g => g.nombre && buscaCoincide(g.nombre, q)).slice(0, 8);
+    if(!res.length){ ocultar(); return; }
+    lista.innerHTML = res.map((g, i) => `<div data-sug="${i}" style="padding:6px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #f1f5f9;"><b>${esc(g.nombre)}</b> <span class="muted">DNI ${esc(g.docnum || "s/DNI")} · ${(g.juicios || []).length} juicio(s)</span></div>`).join("");
+    lista.style.display = "block";
+  });
+  lista.addEventListener("mousedown", e => { const d = e.target.closest("[data-sug]"); if(!d) return; e.preventDefault(); elegir(res[+d.dataset.sug]); });
+  nom.addEventListener("blur", () => setTimeout(ocultar, 150));
+  nom.addEventListener("keydown", e => { if(e.key === "Escape") ocultar(); });
+  dni.addEventListener("change", () => {
+    const d = dni.value.replace(/\D/g, ""); if(!d || nom.value.trim()) return;
+    const g = listaClientesEstudio().find(x => (x.docnum || "").replace(/\D/g, "") === d);
+    if(g) elegir(g);
+  });
+  const dsel = document.getElementById("embDecreto");
+  if(dsel) dsel.addEventListener("change", () => {
+    const ex = document.getElementById("embExpte");
+    const sug = embSugerirCausa({name: nom.value.trim(), docnum: dni.value.trim()}, dsel.value, ex ? ex.value.trim() : "");
+    if(sug){
+      const au = document.getElementById("embAutos"), jz = document.getElementById("embJuzgado");
+      if(au){ au.value = sug.juicio; embForm.autos = au.value; }
+      if(jz && sug.juzgado){ jz.value = String(sug.juzgado); embForm.juzgado = jz.value; }
+    }
+  });
+}
 function engancharOficioEmb(){
+  engancharBuscadorClienteEmb();
   const campos = {embNombre: "nombre", embDni: "dni", embJuzgado: "juzgado", embExpte: "expte", embBruto: "bruto", embPct: "pct", embAutos: "autos", embDecreto: "decreto", embDeo: "deo"};
   Object.entries(campos).forEach(([id, clave]) => {
     const el = document.getElementById(id); if(!el) return;
@@ -5572,6 +5620,7 @@ function falOnChange(e){
   let gAntes = null;
   try{ if(["tel", "docnum", "nombre"].includes(campo)) gAntes = falClaveDe(f); }catch(err){ console.error(err); }
   f[campo] = el.type === "checkbox" ? el.checked : el.value.trim();
+  if(campo === "cartaFecha"){ el.style.cssText = "width:150px;" + (f.cartaFecha ? FECHA_OK : ""); if(f.cartaFecha){ f.cartaEnviada = true; const cb = tr.querySelector('[data-campo="cartaEnviada"]'); if(cb) cb.checked = true; } }
   if(campo === "nombre"){
     const g = falCatalogo().get(stripAccents(f.nombre).toUpperCase());
     if(g){ if(!f.docnum) f.docnum = g.docnum; if(!f.tel) f.tel = g.tel; }
@@ -5699,7 +5748,7 @@ function falAbrirCarta(id){
   };
   document.getElementById("falCartaImprimir").onclick = () => {
     const v = document.getElementById("falCartaFecha").value || hoy;
-    f.cartaFecha = v; f.cartaConf = true; f.mod = ahoraMs(); ARCHIVO[FAL_ID].mod = f.mod;
+    f.cartaFecha = v; f.cartaConf = true; f.cartaEnviada = true; f.mod = ahoraMs(); ARCHIVO[FAL_ID].mod = f.mod;
     guardarArchivo();
     renderFallecidos();
     if(document.getElementById("tabClientes")) renderClientesEstudio();
@@ -5718,6 +5767,7 @@ function falJuiciosVisibles(juicios){
   });
 }
 function telsLista(t){ return String(t || "").split(/[,;\n]/).map(x => x.trim()).filter(Boolean); }
+const FECHA_OK = "font-weight:700;color:#15803d;background:#dcfce7;border:1px solid #86efac;";
 const FAL_LAPIZ = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1e3a5f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 function falDtoTxt(d){ return falDtoNum(d) || String(d || "").replace(/^decreto\s*/i, "").trim(); }
 function falCausas(f, grupos){
@@ -5768,7 +5818,7 @@ function renderFallecidos(){
       <td><input type="text" data-campo="docnum" value="${esc(f.docnum || "")}" style="width:90px;"></td>
       <td><textarea data-campo="tel" rows="${Math.max(1, telsLista(f.tel).length)}" style="width:190px;font-size:13px;resize:vertical;">${esc(telsLista(f.tel).join("\n"))}</textarea></td>
       <td style="text-align:left;"><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">${chk(f, "llamado", "Llamado")}${chk(f, "comunicado", "Se comunicó")}${chk(f, "documental", "Envió documental")}</div></td>
-      <td><input type="date" data-campo="cartaFecha" value="${esc(f.cartaFecha || "")}" style="width:150px;"></td>
+      <td><input type="date" data-campo="cartaFecha" value="${esc(f.cartaFecha || "")}" style="width:150px;${f.cartaFecha ? FECHA_OK : ""}"><div style="margin-top:4px;text-align:left;">${chk(f, "cartaEnviada", "SE ENVIÓ CARTA")}</div></td>
       <td><textarea data-campo="comentarios" rows="3" style="width:260px;">${esc(f.comentarios || "")}</textarea></td>
       <td>${falCausas(f, gruposCli)}</td>
       <td><button type="button" data-falcarta="${esc(f.id)}" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:7px 12px;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);">✉️ CONFECCIÓN DE CARTA PARA FAMILIARES</button>${f.cartaConf ? `<div class="muted" style="font-size:12px;margin-top:4px;">Carta confeccionada ${esc(falFechaAR(f.cartaFecha))}</div>` : ""}<br><button type="button" data-falborrar="${esc(f.id)}" style="margin-top:6px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;">Eliminar</button></td>
