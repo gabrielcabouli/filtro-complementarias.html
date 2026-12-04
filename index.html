@@ -467,6 +467,7 @@
   <button class="tab" data-tab="tabEmbargos">⚖️ EMBARGOS <span id="embAvisos" class="tab-count deu"></span></button>
   <button class="tab" data-tab="tabClientes">👥 CLIENTES DEL ESTUDIO</button>
   <button class="tab" data-tab="tabFallecidos">🕊️ FALLECIDOS</button>
+  <button class="tab" data-tab="tabRecibos">🧾 GENERAR RECIBO DE PAGO</button>
   <button class="secondary mini" id="btnBloquear" style="margin-left:auto; align-self:center;" title="Cierra el programa; para volver a entrar pide la contraseña">🔒 Bloquear</button>
 </div>
 <div id="tabFiltro">
@@ -520,6 +521,7 @@
 <div id="tabEmbargos" style="display:none;"></div>
 <div id="tabClientes" style="display:none;"></div>
 <div id="tabFallecidos" style="display:none;"></div>
+<div id="tabRecibos" style="display:none;"></div>
 <div id="printArea"></div>
 
 <script>
@@ -2881,7 +2883,7 @@ function renderEmbargos(){
       <td><label><input type="checkbox" data-emb="contador" data-k="${k}" ${f.contador ? "checked" : ""}> Contador</label></td>
       <td><label><input type="checkbox" data-emb="rep" data-k="${k}" ${f.rep ? "checked" : ""} ${abonado ? "" : "disabled"}> HONORARIOS REPARTIDOS</label></td>
       <td><button type="button" class="btn-ver-rep" data-embver="${k}">VER REPARTO HONORARIOS</button></td>
-      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embaviso="${k}" style="margin:3px 0;">📣 AVISO EMBARGO</button><br><button type="button" class="mini" data-embcopy="${k}" style="margin:6px 0 3px;">📋 AVISO HONORARIOS</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
+      <td><input data-emb="comentarios" data-k="${k}" value="${esc(f.comentarios || "")}" style="width:160px;"><br><button type="button" class="mini" data-embaviso="${k}" style="margin:3px 0;">📣 AVISO EMBARGO</button><br><button type="button" class="mini" data-embcopy="${k}" style="margin:6px 0 3px;">📋 AVISO HONORARIOS</button><br><button type="button" class="mini" data-embrec="${k}" style="margin:6px 0 3px;">🧾 RECIBO</button>${f.avisoFecha ? `<div class="muted" style="font-size:11px;">Aviso ${esc(f.avisoFecha.split("-").reverse().join("/"))}</div>` : ""}</td>
       <td><input type="date" data-emb="fechaOficio" data-k="${k}" value="${esc(f.fechaOficio || "")}"></td>
       <td><label><input type="checkbox" data-emb="comunicado" data-k="${k}" ${f.comunicado ? "checked" : ""}> Comunicado</label></td>
       <td><button class="danger" data-embdel="${k}">Borrar</button></td></tr>`;
@@ -3126,6 +3128,41 @@ function textoHonorariosCliente(f){
     pagado ? "Estado: honorarios abonados." : "Estado: honorarios adeudados, pendientes de pago."
   ].filter(Boolean).join("\n");
 }
+// ---------- Selector de clientes de la base en TODAS las búsquedas de clientes ----------
+const SEL_CLI_IDS = ["trBuscar", "trActor", "embBuscarBase", "archBuscar", "ctBuscar", "falBuscar", "deuBuscar"];
+function engancharSelectorClientes(){
+  if(window._selCliOK) return; window._selCliOK = true;
+  const caja = document.createElement("div"); caja.id = "selCliCaja";
+  caja.style.cssText = "display:none;position:fixed;z-index:9999;background:#fff;border:1px solid #cbd5e1;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.15);max-height:260px;overflow:auto;";
+  document.body.appendChild(caja);
+  let actualId = null, res = [], ignorar = false, ultimaElegida = 0;
+  const ocultar = () => { caja.style.display = "none"; actualId = null; };
+  const mostrar = el0 => {
+    const inp = document.getElementById(el0.id) || el0;
+    const q = inp.value.trim(), dig = q.replace(/\D/g, "");
+    if(q.length < 2 && !dig){ ocultar(); return; }
+    res = listaClientesEstudio().filter(g => g.nombre && (buscaCoincide(g.nombre, q) || (dig && (g.docnum || "").replace(/\D/g, "").includes(dig)))).slice(0, 10);
+    if(!res.length){ ocultar(); return; }
+    actualId = inp.id;
+    caja.innerHTML = res.map((g, i) => `<div data-selcli="${i}" style="padding:6px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #f1f5f9;"><b>${esc(g.nombre)}</b> <span class="muted">DNI ${esc(g.docnum || "s/DNI")}</span></div>`).join("");
+    const r = inp.getBoundingClientRect();
+    caja.style.left = r.left + "px"; caja.style.top = (r.bottom + 2) + "px"; caja.style.width = Math.max(r.width, 280) + "px";
+    caja.style.display = "block";
+  };
+  const esSel = el => el && SEL_CLI_IDS.includes(el.id);
+  document.addEventListener("input", e => { if(!esSel(e.target)) return; if(ignorar) return; mostrar(e.target); });
+  document.addEventListener("focusin", e => { if(esSel(e.target) && e.target.value.trim() && Date.now() - ultimaElegida > 600) mostrar(e.target); });
+  document.addEventListener("focusout", e => { if(esSel(e.target)) setTimeout(() => { const a = document.activeElement; if(!caja.matches(":hover") && !(a && SEL_CLI_IDS.includes(a.id))) ocultar(); }, 150); });
+  document.addEventListener("keydown", e => { if(e.key === "Escape") ocultar(); });
+  caja.addEventListener("mousedown", e => {
+    const d = e.target.closest("[data-selcli]"); if(!d || !actualId) return;
+    e.preventDefault();
+    const inp = document.getElementById(actualId), g = res[+d.dataset.selcli]; if(!inp){ ocultar(); return; }
+    ocultar();
+    inp.value = g.nombre;
+    ultimaElegida = Date.now(); ignorar = true; inp.dispatchEvent(new Event("input", {bubbles: true})); ignorar = false;
+  });
+}
 // Buscador de clientes en el formulario manual de EMBARGOS: al elegir uno completa nombre, DNI y, si tiene un único juicio, decreto/expte/autos/juzgado.
 function engancharBuscadorClienteEmb(){
   const nom = document.getElementById("embNombre"), dni = document.getElementById("embDni"), lista = document.getElementById("embSugNombre");
@@ -3175,6 +3212,7 @@ function engancharBuscadorClienteEmb(){
 }
 function engancharOficioEmb(){
   engancharBuscadorClienteEmb();
+  engancharSelectorClientes();
   const campos = {embNombre: "nombre", embDni: "dni", embJuzgado: "juzgado", embExpte: "expte", embBruto: "bruto", embPct: "pct", embAutos: "autos", embDecreto: "decreto", embDeo: "deo"};
   Object.entries(campos).forEach(([id, clave]) => {
     const el = document.getElementById(id); if(!el) return;
@@ -3208,6 +3246,7 @@ function engancharOficioEmb(){
     sel.addEventListener("change", () => embElegirBase(sel.value));
     embBuscarBase("", sel);
   }
+  document.querySelectorAll("[data-embrec]").forEach(b => b.addEventListener("click", () => embAbrirRecibo(b.dataset.embrec)));
   document.querySelectorAll("[data-embaviso]").forEach(b => b.addEventListener("click", () => {
     const f = embFilasVivas().find(x => x._k === b.dataset.embaviso);
     if(!f) return;
@@ -3983,11 +4022,12 @@ function renderCuentas(){
 // ---------- pestañas ----------
 document.querySelectorAll(".tabs .tab").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll(".tabs .tab").forEach(x => x.classList.toggle("active", x === b));
-  ["tabFiltro", "tabArchivo", "tabDeudores", "tabTransf", "tabEmbargos", "tabClientes", "tabFallecidos"].forEach(t => document.getElementById(t).style.display = b.dataset.tab === t ? "" : "none");
+  ["tabFiltro", "tabArchivo", "tabDeudores", "tabTransf", "tabEmbargos", "tabClientes", "tabFallecidos", "tabRecibos"].forEach(t => document.getElementById(t).style.display = b.dataset.tab === t ? "" : "none");
   if(b.dataset.tab === "tabArchivo") renderArchivo();
   if(b.dataset.tab === "tabDeudores") renderDeudores();
   if(b.dataset.tab === "tabTransf") renderTransf();
   if(b.dataset.tab === "tabEmbargos") renderEmbargos();
+  if(b.dataset.tab === "tabRecibos") recibosRenderTab();
   if(b.dataset.tab === "tabClientes") renderClientesEstudio();
   if(b.dataset.tab === "tabFallecidos") renderFallecidos();
 }));
@@ -4699,7 +4739,7 @@ function abrirCompartirModal(c, f, conContador, clave){
   let sel = 0;
   let jui = caratulas[0] ? {...caratulas[0]} : {decreto: "", juicio: "", juzgado: "", expte: ""};
   jui.contador = !!conContador;
-  const tel = telefonosUnicos(f.telefono).find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono).find(x => x.a.link);
+  const tel = telefonosUnicos(f.telefono || "").find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono || "").find(x => x.a.link);
   const m = document.createElement("div");
   m.className = "modal-fondo";
   const pintar = () => {
@@ -4989,20 +5029,63 @@ function generarRecibo(d){
 const GASTOS_CONTABLE = 150000;
 const DECRETOS_RECIBO = ["DECRETO 380/17", "DECRETO 2140/13", "DECRETO 2744/93"];
 function claveDecreto(t){ const m = /(2140|380|2744)/.exec(t || ""); return m ? m[1] : ""; }
-function abrirRecibo(c, f, clave){
-  if(!juicioElegidoOk(f)) return;
-  const cars = (f.caratula || "").split("||").map(x => x.trim()).filter(Boolean).map(leerCaratula);
+// ---------- RECIBO DE PAGO desde EMBARGOS y desde la pestaña GENERAR RECIBO DE PAGO ----------
+function embClienteDe(f){
+  const d = (f.docnum || "").replace(/\D/g, ""), nm = falNormN(f.name);
+  return listaClientesEstudio().find(x => d ? (x.docnum || "").replace(/\D/g, "") === d : falNormN(x.nombre) === nm) || null;
+}
+function embAbrirRecibo(k){
+  const f = embFilasVivas().find(x => x._k === k); if(!f) return;
+  const g = embClienteDe(f);
+  const cars = (g ? g.juicios || [] : []).filter(j => j.origen !== "EMBARGOS" && j.juicio)
+    .map(j => ({decreto: j.decreto || "", juicio: j.juicio, expte: j.expte || "", texto: j.juicio + (j.expte ? " — Expte. " + j.expte : "")}));
+  abrirRecibo(null, f, null, {cars, onDatos: d => embGuardarCausaRecibo(k, d)});
+}
+function embGuardarCausaRecibo(k, d){
+  // la causa del recibo (autos, expte, decreto) se sincroniza con la fila de EMBARGOS
+  const c = ARCHIVO[EMB_ID]; const f = c && (c.filas || []).find(x => x._k === k); if(!f) return;
+  f.autos = d.juicio || ""; f.expte = d.expte || "";
+  const dto = falDtoNum(d.decreto); if(dto) f.decreto = dto;
+  f.mod = ahoraMs(); c.mod = ahoraMs(); guardarArchivo(); renderEmbargos();
+}
+function abrirReciboCliente(g){
+  if(!g) return;
+  const cars = (g.juicios || []).filter(j => j.juicio)
+    .map(j => ({decreto: j.decreto || "", juicio: j.juicio, expte: j.expte || "", texto: j.juicio + (j.expte ? " — Expte. " + j.expte : "")}));
+  const tel = Array.isArray(g.telefonos) ? g.telefonos.join(", ") : (g.telefonos || "");
+  abrirRecibo(null, {name: g.nombre || "", docnum: g.docnum || "", bruto: 0, pct: 20, telefono: tel}, null, {cars});
+}
+function recibosRenderTab(){
+  const cont = document.getElementById("tabRecibos"); if(!cont) return;
+  cont.innerHTML = `<div class="panel"><div><b style="font-size:16px;">🧾 Generar recibo de pago</b>
+    <div class="sub" style="margin:4px 0 0;">Buscá al cliente de la base y armá su recibo. Usa los juicios cargados en CLIENTES DEL ESTUDIO; no depende de complementarias ni de embargos.</div></div>
+    <div style="margin-top:12px;"><label>Cliente (nombre o DNI)<input type="text" id="recBuscar" placeholder="Escribí al menos 2 letras" autocomplete="off" style="width:320px;"></label></div>
+    <div id="recResultados" style="margin-top:10px;"></div></div>`;
+  let res = [];
+  const inp = cont.querySelector("#recBuscar"), out = cont.querySelector("#recResultados");
+  inp.addEventListener("input", () => {
+    const q = inp.value.trim(), dig = q.replace(/\D/g, "");
+    if(q.length < 2 && !dig){ out.innerHTML = ""; return; }
+    res = listaClientesEstudio().filter(g => g.nombre && (buscaCoincide(g.nombre, q) || (dig && (g.docnum || "").replace(/\D/g, "").includes(dig)))).slice(0, 30);
+    out.innerHTML = res.length ? res.map((g, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #e2e8f0;"><div><b>${esc(g.nombre)}</b> <span class="muted">DNI ${esc(g.docnum || "s/DNI")} · ${(g.juicios || []).length} juicio(s)</span></div><button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recgen="${i}">🧾 GENERAR RECIBO</button></div>`).join("")
+      : `<div class="muted">Sin coincidencias en la base.</div>`;
+  });
+  out.addEventListener("click", e => { const b = e.target.closest("[data-recgen]"); if(b) abrirReciboCliente(res[+b.dataset.recgen]); });
+}
+function abrirRecibo(c, f, clave, ext){
+  if(!ext && !juicioElegidoOk(f)) return;
+  const cars = ext ? ext.cars : (f.caratula || "").split("||").map(x => x.trim()).filter(Boolean).map(leerCaratula);
   const car0 = cars.find(k => claveDecreto(k.decreto)) || cars[0] || {};
-  const dec0 = DECRETOS_RECIBO.find(x => claveDecreto(x) === claveDecreto(car0.decreto)) || "DECRETO 2140/13";
+  const dec0 = ext ? (DECRETOS_RECIBO.find(x => claveDecreto(x) === claveDecreto(f.decreto)) || cars.map(k => DECRETOS_RECIBO.find(x => claveDecreto(x) === claveDecreto(k.decreto))).find(Boolean) || "DECRETO 2140/13") : (DECRETOS_RECIBO.find(x => claveDecreto(x) === claveDecreto(car0.decreto)) || "DECRETO 2140/13");
   const carDe = dec => cars.find(k => claveDecreto(k.decreto) === claveDecreto(dec));
   const c0 = carDe(dec0) || {};
   const d = {
     nombre: nombreLindo(f.name).replace(/,\s*/, " "), dni: (f.docnum || "").trim(), fecha: fechaHoyTexto(),
-    decreto: dec0, juicio: c0.juicio || "", expte: c0.expte || "", gastos: false,
-    importe: (f.honRecibo != null ? fmtMoney(f.honRecibo) : fmtMoney((f.bruto || 0) * 0.20)).replace(/^\$\s*/, ""), concepto: "honorarios profesionales", adicional: ""
+    decreto: dec0, juicio: ext ? (f.autos || c0.juicio || "") : (c0.juicio || ""), expte: ext ? (f.expte || c0.expte || "") : (c0.expte || ""), gastos: false,
+    importe: ext ? fmtMoney((f.bruto || 0) * (f.pct === 15 ? 0.15 : 0.20)).replace(/^\$\s*/, "") : (f.honRecibo != null ? fmtMoney(f.honRecibo) : fmtMoney((f.bruto || 0) * 0.20)).replace(/^\$\s*/, ""), concepto: "honorarios profesionales", adicional: ""
   };
   const impInicial = d.importe;
-  const tel = telefonosUnicos(f.telefono).find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono).find(x => x.a.link);
+  const tel = telefonosUnicos(f.telefono || "").find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono || "").find(x => x.a.link);
   const m = document.createElement("div"); m.className = "modal-fondo";
   m.innerHTML = `<div class="modal recibo-modal">
     <h3>🧾 Generar recibo de pago</h3>
@@ -5016,8 +5099,8 @@ function abrirRecibo(c, f, clave){
         <label>Decreto abonado<select data-dec="1" class="recibo-sel">${DECRETOS_RECIBO.map(x => `<option ${x === d.decreto ? "selected" : ""}>${x}</option>`).join("")}</select></label>
         <div class="comp-pct recibo-pct">
           <div class="comp-pct-t">Honorarios (sobre el importe bruto de ${fmtMoney(f.bruto || 0)}):</div>
-          <label class="sel"><input type="radio" name="recPct" value="15"> <b>15%</b> = ${fmtMoney((f.bruto||0)*0.15)}</label>
-          <label class="sel"><input type="radio" name="recPct" value="20" checked> <b>20%</b> = ${fmtMoney((f.bruto||0)*0.20)}</label>
+          <label class="sel"><input type="radio" name="recPct" value="15" ${f.pct === 15 ? "checked" : ""}> <b>15%</b> = ${fmtMoney((f.bruto||0)*0.15)}</label>
+          <label class="sel"><input type="radio" name="recPct" value="20" ${f.pct === 15 ? "" : "checked"}> <b>20%</b> = ${fmtMoney((f.bruto||0)*0.20)}</label>
         </div>
         <div class="row" style="gap:8px;">
           <label style="flex:1;">Importe ($)<input data-r="importe" value="${esc(d.importe)}"></label>
@@ -5042,7 +5125,7 @@ function abrirRecibo(c, f, clave){
   </div>`;
   let t = null;
   const refrescar = async () => {
-    if(clave && d.importe !== impInicial) guardarHonRecibo(c, clave, leerImporte(d.importe));
+    if(ext){ if(ext.onDatos) ext.onDatos(d); } else if(clave && d.importe !== impInicial) guardarHonRecibo(c, clave, leerImporte(d.importe));
     const tot = leerImporte(d.importe) + (d.gastos ? GASTOS_CONTABLE : 0);
     m.querySelector("#recTotal").innerHTML = d.gastos
       ? `Honorarios ${fmtMoney(leerImporte(d.importe))} + gastos estudio contable ${fmtMoney(GASTOS_CONTABLE)} = <b>TOTAL ${fmtMoney(tot)}</b>`
