@@ -2305,7 +2305,7 @@ function abrirTransferenciaDesdeFila(compId, filaK){
   const g = id => document.getElementById(id);
   g("trBuscar").value = f.name || "";
   trActualizarOpciones();
-  const idx = trResultados.findIndex(r => r.c.id === compId && r.f._k === filaK);
+  const idx = trResultados.findIndex(r => r.c && r.c.id === compId && r.f._k === filaK);
   if(idx < 0) return;
   g("trVincular").value = String(idx);
   g("trVincular").dispatchEvent(new Event("change"));
@@ -2498,7 +2498,15 @@ function engancharForm(){
   g("trActorRes").onclick = e => { const b = e.target.closest("[data-tractor]"); if(b) trActorElegir(window._trActorCands[+b.dataset.tractor]); };
   g("trVincular").addEventListener("change", () => {
     const v = g("trVincular").value;
-    trSel = v === "" ? null : (trResultados[+v] || null);
+    const rb = v === "" ? null : (trResultados[+v] || null);
+    if(rb && rb.base){
+      trSel = null; const f = rb.f;
+      g("trNombre").value = nombreLindo(f.name); g("trDni").value = f.docnum || "";
+      g("trExpte").value = f.expte || ""; g("trActor").value = nombreLindo(f.name);
+      setDecreto(f.decreto || ""); g("trJuzgado").value = f.juzgado || ""; g("trEmbargo").checked = false;
+      trCalcular(); return;
+    }
+    trSel = rb;
     if(trSel){
       const f = trSel.f, pct = f.pct === 15 ? 15 : 20;   // el 15% o 20% elegido en la complementaria
       g("trNombre").value = nombreLindo(f.name); g("trDni").value = f.docnum || "";
@@ -2713,12 +2721,12 @@ function parsearComprobante(texto){
   }
   // nombre del ordenante (quien transfiere = el cliente)
   // (en el comprobante el ordenante aparece como "De:" seguido del nombre en el renglón siguiente)
-  m = /(?:^|\n)\s*(?:DE|ORDENANTE|REMITENTE|ORIGEN|ENVIADO POR|DESDE|TITULAR CUENTA ORIGEN|TITULAR CUENTA DEBITO)\s*:?[ \t]*\n[ \t]*([^\n\d]{4,60})/i.exec(t)
+  m = /(?:^|\n)\s*(?:DE|ORDENANTE|REMITENTE|ORIGEN|ENVIADO POR|DESDE|TITULAR CUENTA ORIGEN|TITULAR CUENTA DEBITO)\s*:?[ \t]*\n(?:[ \t]*APELLIDO\s+Y\s+NOMBRE[ \t]*\n)?[ \t]*([^\n\d]{4,60})/i.exec(t)
    || /(?:ORDENANTE|REMITENTE|ORIGEN)\s*:?[ \t]*([^\n\d]{4,60})/i.exec(t)
    || /(?:^|\n)\s*(?:DE|DESDE|ENVIADO POR)\s*:[ \t]*([^\n\d$*]{4,60})/i.exec(t);
   if(m){
     const nom = m[1].replace(/\s+/g, " ").trim();
-    if(/^[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\- ]{3,}$/.test(nom) && !/\$|\*/.test(nom) && nom.split(" ").length >= 2) out.nombre = nom;
+    if(/^[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ.'\- ]{3,}$/.test(nom) && !/\$|\*/.test(nom) && !/^APELLIDO Y NOMBRE$/i.test(nom) && nom.split(" ").length >= 2) out.nombre = nom;
   }
   return out;
 }
@@ -2770,6 +2778,7 @@ function pegadoComprobante(e){
   if(img){ e.preventDefault(); const f = img.getAsFile(); if(f){ const te = document.getElementById("tabEmbargos"); if(te && te.style.display !== "none") procesarOficioArchivo(f); else procesarComprobante(f); } }
 }
 function engancharCarga(){
+  engancharSelectorClientes();
   const zona = document.getElementById("trCargaZona");
   const input = document.getElementById("trCargaInput");
   zona.addEventListener("click", e => { if(e.target !== input) input.click(); });
@@ -3161,6 +3170,7 @@ function engancharSelectorClientes(){
     ocultar();
     inp.value = g.nombre;
     ultimaElegida = Date.now(); ignorar = true; inp.dispatchEvent(new Event("input", {bubbles: true})); ignorar = false;
+    if(inp.id === "trBuscar" && typeof trElegirBaseCliente === "function") trElegirBaseCliente(g);
   });
 }
 // Buscador de clientes en el formulario manual de EMBARGOS: al elegir uno completa nombre, DNI y, si tiene un único juicio, decreto/expte/autos/juzgado.
@@ -3342,15 +3352,32 @@ function trActualizarOpciones(){
       if(f.borrado) return;
       if(buscaCoincide(f.name, q) || (f.docnum || "").includes(q) || (f.expte || "").includes(q)) trResultados.push({c, f});
     }));
+    listaClientesEstudio().forEach(g => {
+      if(!(buscaCoincide(g.nombre || "", q) || (g.docnum || "").includes(q))) return;
+      const js = g.juicios || [];
+      if(!js.length) trResultados.push({c: null, base: true, f: {name: g.nombre || "", docnum: g.docnum || "", expte: "", decreto: "", juzgado: "", _k: ""}});
+      js.forEach(j => trResultados.push({c: null, base: true, f: {name: g.nombre || "", docnum: g.docnum || "", expte: j.expte || "", decreto: j.decreto || "", juzgado: j.juzgado || "", _k: ""}}));
+    });
     trResultados = trResultados.slice(0, 40);
   }
   document.getElementById("trVincular").innerHTML = `<option value="">— Sin vincular a una complementaria —</option>` + trResultados.map((r, n) =>
-    `<option value="${n}">${esc(nombreLindo(r.f.name))} · DNI ${esc(r.f.docnum || "")} · Expte. ${esc(r.f.expte || "—")} · ${esc(r.c.complementaria || "sin comp.")}</option>`).join("");
+    `<option value="${n}">${esc(nombreLindo(r.f.name))} · DNI ${esc(r.f.docnum || "")} · Expte. ${esc(r.f.expte || "—")} · ${esc(r.base ? "Base de clientes" : (r.c.complementaria || "sin comp."))}</option>`).join("");
   trSel = null;
 }
 // Actor y sus juicios: se busca por nombre, DNI o expediente en complementarias, embargos y la base de clientes.
 // Al elegir un juicio se completan actor, expediente, decreto y juzgado, y el pago queda vinculado a esa fila
 // (aunque lo transfiera otra persona: el cliente que paga no se cambia).
+// Elegir un cliente de la base en TRANSFERENCIAS: completa nombre y DNI; si tiene un solo juicio, lo selecciona
+function trElegirBaseCliente(g){
+  const el = id => document.getElementById(id);
+  const idx = trResultados.map((r, n) => (r.base && r.f.name === g.nombre) ? n : -1).filter(n => n >= 0);
+  el("trNombre").value = nombreLindo(g.nombre || ""); el("trDni").value = g.docnum || "";
+  trSel = null;
+  if(idx.length === 1){
+    el("trVincular").value = String(idx[0]);
+    el("trVincular").dispatchEvent(new Event("change"));
+  } else trCalcular();
+}
 function trActorBuscar(){
   const box = document.getElementById("trActorRes");
   if(!box) return;
