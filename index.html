@@ -2994,6 +2994,12 @@ function montoEnLetras(t){
   }
   return total + cur + (+m[2]) / 100;
 }
+function importeOficio(s){
+  const x = String(s).replace(/\s/g, "");
+  if(/,\d{2}$/.test(x)) return importeFlexible(x);
+  if(/\.\d{2}$/.test(x)) return parseFloat(x.replace(/[.,](?=\d{3})/g, "")) || 0;
+  return 0;
+}
 function parsearOficioDeo(texto){
   const t = (texto || "").replace(/\s+/g, " ").trim();
   const d = {expte: "", autos: "", actor: "", juzgado: "", monto: 0, deo: "", fecha: "", titularCuenta: "", decreto: ""};
@@ -3003,8 +3009,8 @@ function parsearOficioDeo(texto){
   if(m){ d.autos = m[1].trim(); d.actor = d.autos.split(/\s+c\/\s*/i)[0].trim(); }
   m = /JUZG(?:ADO|\.)?\s*(?:FEDERAL|FED\.?)?\s*(?:DE\s+LA\s+|DE\s+)?SEG(?:URIDAD)?\.?\s*SOC(?:IAL)?\.?\s*(?:N(?:[º°o]|ro)\.?\s*)?(\d{1,2})\b/i.exec(t);
   if(m) d.juzgado = m[1];
-  m = /suma de\s*[$Ss5]?\s*(\d[\d.\s]*,\d{2})/i.exec(t) || /\$\s*(\d[\d.\s]*,\d{2})/.exec(t);
-  if(m) d.monto = importeFlexible(m[1].replace(/\s/g, ""));
+  m = /suma de\s*[$Ss5]?\s*(\d[\d.,\s]*\d[.,]\d{2})\b/i.exec(t) || /\$\s*(\d[\d.,\s]*\d[.,]\d{2})\b/.exec(t);
+  if(m) d.monto = importeOficio(m[1]);
   else { const montos = [...t.matchAll(/\d{1,3}(?:\.\d{3})+,\d{2}/g)].map(x => importeFlexible(x[0])); if(montos.length) d.monto = Math.max(...montos); }
   if(!d.monto) d.monto = montoEnLetras(t);
   m = /DEO\s*N[º°]?\s*:?\s*(\d{5,})/i.exec(t);
@@ -3014,7 +3020,7 @@ function parsearOficioDeo(texto){
     const mes = {enero:1,febrero:2,marzo:3,abril:4,mayo:5,junio:6,julio:7,agosto:8,septiembre:9,setiembre:9,octubre:10,noviembre:11,diciembre:12}[m[2].toLowerCase()];
     d.fecha = `${String(m[1]).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${m[3]}`;
   }
-  m = /titularidad\s+de\s+(.+?)\s+CUIT/i.exec(t);
+  m = /titularidad\s+de\s+[“"']?\s*([^“"'”\n]+?)\s*(?:s\/|\(|expte|CUIT|$)/i.exec(t);
   if(m) d.titularCuenta = m[1].trim();
   m = /CUIT\/?CUIL\s*(\d{2})\s*-?\s*(\d{7,8})\s*-?\s*\d/i.exec(t);
   if(m) d.dniTitular = String(parseInt(m[2], 10));
@@ -3098,7 +3104,7 @@ function procesarOficioTexto(texto){
   if(!d.monto) faltan.push("monto");
   const com = [d.deo ? `Oficio DEO N° ${d.deo}${d.fecha ? " del " + d.fecha : ""}` : "", d.titularCuenta ? `Transferido a la cuenta de ${d.titularCuenta}` : ""].filter(Boolean).join(". ");
   embForm = Object.assign({}, embForm, {
-    nombre: d.titularCuenta || d.actor || embForm.nombre || "", dni: d.dniTitular || embForm.dni || "", expte: d.expte || embForm.expte || "",
+    nombre: d.actor || d.titularCuenta || embForm.nombre || "", dni: d.dniTitular || embForm.dni || "", expte: d.expte || embForm.expte || "",
     juzgado: d.juzgado || embForm.juzgado || "", bruto: d.monto || embForm.bruto || 0,
     autos: d.autos || "", decreto: d.decreto || embForm.decreto || "", deo: d.deo || "", fechaOficio: d.fecha ? d.fecha.split("/").reverse().join("-") : (embForm.fechaOficio || ""),
     comentarios: com
