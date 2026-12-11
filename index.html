@@ -169,6 +169,13 @@
   .ver-btn{background:#2563eb; color:#fff; font-weight:800; padding:8px 16px; font-size:13px; border-radius:8px; letter-spacing:.02em;}
   .ver-btn.abierto{background:#1e3a5f;}
   .ver-btn.peq{padding:4px 10px; font-size:11px; letter-spacing:0; border-radius:6px;}
+.pres-bar{margin-top:10px;}
+.pres-titulo{font-size:14px; margin-bottom:8px;}
+.pres-chips{display:flex; flex-wrap:wrap; gap:6px;}
+.pres-chip{padding:5px 10px; font-size:12px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; cursor:pointer;}
+.pres-chip.on{background:#1e3a5f; color:#fff; border-color:#1e3a5f;}
+.pres-n{display:inline-block; margin-left:6px; font-size:11px; font-weight:600;}
+.pres-causa, .pres-actor{display:inline-block;}
   .arch-titulo{font-size:15px;}
   .arch-comp{box-shadow:0 1px 3px rgba(15,23,42,.06);}
   body.bloqueado > *:not(#bloqueo){display:none !important;}
@@ -2264,7 +2271,7 @@ function migrarArchivo(A){
 }
 const ahoraMs = () => Date.now();
 function filasVivas(c){ return ordenarFilasAlfabetico((c.filas || []).filter(f => !f.borrado)); }
-function compsVivas(){ return Object.values(ARCHIVO).filter(c => !c.borrado && c.id !== CEL_ID && c.id !== TRANSF_ID && c.id !== CUENTAS_ID && c.id !== RCB_ID && c.id !== EMB_ID && c.id !== LIS_ID && c.id !== FAL_ID && c.id !== CDAT_ID); }
+function compsVivas(){ return Object.values(ARCHIVO).filter(c => !c.borrado && c.id !== CEL_ID && c.id !== TRANSF_ID && c.id !== CUENTAS_ID && c.id !== RCB_ID && c.id !== EMB_ID && c.id !== LIS_ID && c.id !== FAL_ID && c.id !== CDAT_ID && c.id !== "__presupuestos__"); }
 let _guardarTimer = null;
 let _desdeNube = false;   // true cuando el guardado local viene de una bajada de la nube (no hace falta volver a subir)
 function guardarArchivo(){
@@ -4186,7 +4193,7 @@ function renderArchivo(cont){
 function _renderArchivo(cont){
   if(!archivoListo){ cont.innerHTML = '<div class="panel">Cargando archivo…</div>'; return; }
   const juicioMode = cont.id === "tabPagoJuicios";
-  const comps = compsVivas().filter(c => (c.tipo === "juicio") === juicioMode);
+  const comps = compsVivas().filter(c => juicioMode ? (c.tipo === "juicio" && presFiltra(c)) : c.tipo !== "juicio");
   const q = stripAccents(archBusqueda).toUpperCase().trim();
   const porAnio = new Map();
   comps.forEach(c => { const k = juicioMode ? "Juicios" : c.anio; if(!porAnio.has(k)) porAnio.set(k, []); porAnio.get(k).push(c); });
@@ -4217,7 +4224,7 @@ function _renderArchivo(cont){
 
   if(!comps.length){
     html += juicioMode
-      ? `<div class="panel" style="text-align:center;color:var(--muted);">Todavía no cargaste juicios.<br>Tocá <b>➕ CARGAR JUICIO</b>, buscá el número de expediente y los actores se completan desde la base de clientes.</div>`
+      ? `<div class="panel" style="text-align:center;color:var(--muted);">${presVacioTexto()}</div>`
       : `<div class="panel" style="text-align:center;color:var(--muted);">Todavía no hay complementarias guardadas.<br>Procesá un PDF en la pestaña FILTRO y tocá <b>Descargar PDF</b>.</div>`;
   }
   anios.forEach(anio => {
@@ -4245,6 +4252,7 @@ function _renderArchivo(cont){
             <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
             <b class="arch-titulo">${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
+            ${c.tipo === "juicio" ? presSelHtml(c) : ""}
             ${c.tipo === "juicio" ? `<span class="jue-asig-h"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span> <input list="dlComps" data-asigj="${esc(c.id)}" placeholder="Elegí o escribí una nueva" style="width:190px;"> <button type="button" class="mini" data-asigj-btn="${esc(c.id)}">➜ ASIGNAR</button></span>` : ""}
             <span>Fecha de pago: <input class="arch-fecha" data-fecha="${esc(c.id)}" value="${esc(c.fechaPago)}"></span>
             <span class="muted">${filasVivas(c).length} clientes · ${t.abonados} abonaron</span>
@@ -4275,7 +4283,7 @@ function _renderArchivo(cont){
                 <div class="num-btns"><button class="btn-compartir" data-compartir="1" title="Genera un PDF con la liquidación para mandarle al cliente">TOCAR PARA COMPARTIR AL CLIENTE</button>
                 <button class="btn-recibo" data-recibo="1" title="Arma un recibo de pago firmado para mandarle al cliente">GENERAR RECIBO DE PAGO</button></div></div></td>
               <td><input data-f="docnum" value="${esc(f.docnum)}" style="width:85px;"></td>
-              <td><textarea data-f="name" rows="2" style="width:150px;">${esc(f.name)}</textarea>
+              <td><textarea data-f="name" rows="2" style="width:150px;">${esc(f.name)}</textarea>${c.tipo === "juicio" ? "" : presActorSelHtml(c.id, i, f)}
                 <label class="chk tipo mutual"><input type="checkbox" data-chk="tipo" data-v="mutual" ${f.tipo==="mutual"?"checked":""}> CLIENTE MUTUAL</label>
                 <label class="chk tipo particular"><input type="checkbox" data-chk="tipo" data-v="particular" ${f.tipo==="particular"?"checked":""}> CLIENTE PARTICULAR</label></td>
               <td class="col-tel"><div class="tel-wrap"><textarea data-f="telefono" rows="${Math.max(1, phoneLines(f.telefono).length)}" style="width:125px;" placeholder="Escribí o pegá teléfonos (uno por renglón)">${esc(phoneLines(f.telefono).join("\n"))}</textarea><div class="btns-aviso"><button type="button" class="btn-copiar-aviso" data-copiar-aviso="1" title="Copia el mensaje de aviso para pegarlo en WhatsApp">COPIAR AVISO DE COBRO PARA CLIENTE</button><button type="button" class="btn-copiar-aviso btn-copiar-2aviso" data-copiar-2aviso="1" title="Copia el texto de la intimación de pago">COPIAR INTIMACIÓN DE PAGO. INFORMA MORA.</button></div></div>
@@ -6603,6 +6611,101 @@ function jueAgregarActor(id){
   document.getElementById("jueBlanco").addEventListener("click", () => agregar({}));
   inp.focus();
 }
+// PRESUPUESTOS DE PAGO. Cada causa (juicio) tiene un presupuesto y todos sus actores heredan esa asignacion.
+// En complementarias cada actor puede marcarse con un presupuesto: es solo una etiqueta, no lo mueve de lugar.
+const PRES_ID = "__presupuestos__";
+const PRES_SIN = "__SIN__";
+const PRES_BASE = [];
+for(let y = 2020; y <= 2030; y++) PRES_BASE.push("PRESUPUESTO DE PAGO " + y);
+let PRES_SEL = null;   // presupuesto elegido en la pestaña (null = ninguno elegido todavia)
+function presLista(){
+  const p = ARCHIVO[PRES_ID];
+  const extra = p && Array.isArray(p.extra) ? p.extra : [];
+  return PRES_BASE.concat(extra.filter(x => !PRES_BASE.includes(x)));
+}
+function presNombreDe(texto){
+  const t = String(texto || "").trim().toUpperCase();
+  if(!t) return "";
+  return t.indexOf("PRESUPUESTO") === 0 ? t : "PRESUPUESTO DE PAGO " + t;
+}
+function presAgregar(texto){
+  const label = presNombreDe(texto);
+  if(!label) return "";
+  if(!presLista().includes(label)){
+    if(!ARCHIVO[PRES_ID]) ARCHIVO[PRES_ID] = {id: PRES_ID, tipo: "presupuestos", extra: [], complementaria: "", anio: "", fechaPago: "", filas: []};
+    ARCHIVO[PRES_ID].extra = (ARCHIVO[PRES_ID].extra || []).concat([label]);
+    ARCHIVO[PRES_ID].borrado = false;
+    ARCHIVO[PRES_ID].mod = ahoraMs();
+    guardarArchivo();
+  }
+  return label;
+}
+function presFiltra(c){
+  if(PRES_SEL === null) return false;
+  if(PRES_SEL === PRES_SIN) return !c.presupuesto;
+  return c.presupuesto === PRES_SEL;
+}
+function presVacioTexto(){
+  if(PRES_SEL === null) return "Elegí un presupuesto de pago arriba para ver sus causas.";
+  if(PRES_SEL === PRES_SIN) return "No hay causas sin presupuesto.";
+  return "No hay causas asignadas a " + PRES_SEL + ". Asigná una causa desde su selector o cargá un juicio nuevo.";
+}
+function presCambiarCausa(id, valor){
+  const c = ARCHIVO[id]; if(!c) return;
+  c.presupuesto = valor || "";
+  c.mod = ahoraMs();
+  guardarArchivo();
+}
+function presCambiarActor(cid, i, valor){
+  const c = ARCHIVO[cid]; if(!c || !c.filas[i]) return;
+  const k = cid + "|" + i;
+  if(BORRADORES.has(k)) BORRADORES.get(k).presupuesto = valor || "";
+  c.filas[i] = Object.assign({}, c.filas[i], {presupuesto: valor || "", mod: ahoraMs()});
+  c.mod = ahoraMs();
+  guardarArchivo();
+}
+function presOpciones(actual, corto){
+  return presLista().map(l => `<option value="${esc(l)}"${l === (actual || "") ? " selected" : ""}>${esc(corto ? l.replace("PRESUPUESTO DE PAGO ", "") : l)}</option>`).join("");
+}
+function presSelHtml(c){
+  return `<span class="pres-causa"><span class="muted" style="font-size:10px;">PRESUPUESTO DE PAGO</span> <select data-presj="${esc(c.id)}" style="width:230px;"><option value="">Sin presupuesto</option>${presOpciones(c.presupuesto)}</select></span>`;
+}
+function presActorSelHtml(cid, i, f){
+  return `<label class="pres-actor"><span class="muted" style="font-size:10px;">PRESUPUESTO</span><br><select data-presf="${esc(cid)}|${i}" style="width:150px;"><option value="">Sin presupuesto</option>${presOpciones(f.presupuesto, true)}</select></label>`;
+}
+function presBarraHtml(){
+  const n = {};
+  compsVivas().forEach(c => { if(c.tipo === "juicio"){ const k = c.presupuesto || PRES_SIN; n[k] = (n[k] || 0) + 1; } });
+  const chip = (valor, txt) => `<button type="button" class="pres-chip${PRES_SEL === valor ? " on" : ""}" data-pres="${esc(valor)}">${esc(txt)}<span class="pres-n">${n[valor] || 0}</span></button>`;
+  return `<div class="panel pres-bar">
+    <div class="pres-titulo"><b>Presupuestos de pago</b> <span class="muted">Elegí un presupuesto para ver sus causas. Lo que asignes a una causa rige para todos sus actores.</span></div>
+    <div class="pres-chips">${presLista().map(l => chip(l, l)).join("")}${chip(PRES_SIN, "SIN PRESUPUESTO")}</div>
+    <div class="row pres-nuevo" style="gap:6px;margin-top:10px;"><input type="text" id="presNuevoTxt" placeholder="Nuevo presupuesto: año o nombre (ej. 2031)" style="width:280px;"> <button type="button" class="mini" id="presNuevoBtn">➕ AGREGAR PRESUPUESTO</button></div>
+  </div>`;
+}
+function presNuevoDesdeInput(){
+  const inp = document.getElementById("presNuevoTxt");
+  const label = presAgregar(inp ? inp.value : "");
+  if(!label) return;
+  PRES_SEL = label;
+  renderArchivo(jueContenedor());
+}
+document.addEventListener("click", e => {
+  const t = e.target;
+  if(!t || !t.closest) return;
+  const chip = t.closest("#tabPagoJuicios [data-pres]");
+  if(chip){ PRES_SEL = chip.dataset.pres; renderArchivo(jueContenedor()); return; }
+  if(t.closest("#presNuevoBtn")) presNuevoDesdeInput();
+});
+document.addEventListener("keydown", e => {
+  if(e.key === "Enter" && e.target && e.target.id === "presNuevoTxt"){ e.preventDefault(); presNuevoDesdeInput(); }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if(!t || !t.matches) return;
+  if(t.matches("select[data-presj]")){ presCambiarCausa(t.dataset.presj, t.value); renderArchivo(jueContenedor()); return; }
+  if(t.matches("select[data-presf]")){ const [cid, i] = t.dataset.presf.split("|"); presCambiarActor(cid, +i, t.value); }
+});
 function jueCabeceraHtml(){
   return `<div class="panel arch-top">
     <div class="row" style="justify-content:space-between;">
@@ -6614,7 +6717,8 @@ function jueCabeceraHtml(){
         <button id="pjCargarPdf">➕ CARGAR JUICIO CON PDF DE PAGO/LIQUIDACION</button>
       </div>
     </div>
-  </div>`;
+  </div>
+  ${presBarraHtml()}`;
 }
 
 
