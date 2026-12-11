@@ -168,6 +168,7 @@
   tr.arch-fila.repartido td:first-child{box-shadow:inset 6px 0 0 #1d4ed8;}
   .ver-btn{background:#2563eb; color:#fff; font-weight:800; padding:8px 16px; font-size:13px; border-radius:8px; letter-spacing:.02em;}
   .ver-btn.abierto{background:#1e3a5f;}
+  .ver-btn.peq{padding:4px 10px; font-size:11px; letter-spacing:0; border-radius:6px;}
   .arch-titulo{font-size:15px;}
   .arch-comp{box-shadow:0 1px 3px rgba(15,23,42,.06);}
   body.bloqueado > *:not(#bloqueo){display:none !important;}
@@ -4188,7 +4189,7 @@ function _renderArchivo(cont){
   const comps = compsVivas().filter(c => (c.tipo === "juicio") === juicioMode);
   const q = stripAccents(archBusqueda).toUpperCase().trim();
   const porAnio = new Map();
-  comps.forEach(c => { if(!porAnio.has(c.anio)) porAnio.set(c.anio, []); porAnio.get(c.anio).push(c); });
+  comps.forEach(c => { const k = juicioMode ? "Juicios" : c.anio; if(!porAnio.has(k)) porAnio.set(k, []); porAnio.get(k).push(c); });
   const anios = [...porAnio.keys()].sort((a,b) => b.localeCompare(a));   // año mas reciente arriba
 
   let html = juicioMode ? jueCabeceraHtml() : `<div class="panel arch-top">
@@ -4220,12 +4221,14 @@ function _renderArchivo(cont){
       : `<div class="panel" style="text-align:center;color:var(--muted);">Todavía no hay complementarias guardadas.<br>Procesá un PDF en la pestaña FILTRO y tocá <b>Descargar PDF</b>.</div>`;
   }
   anios.forEach(anio => {
-    const lista = porAnio.get(anio).sort((a,b) => (fechaOrden(a.fechaPago) - fechaOrden(b.fechaPago)) || a.id.localeCompare(b.id));
+    const ordenJuz = c => { const n = parseInt(c.juzgado, 10); return isNaN(n) ? 1e9 : n; };
+    const lista = porAnio.get(anio).sort(juicioMode ? ((a,b) => (ordenJuz(a) - ordenJuz(b)) || ((a.num||0) - (b.num||0)))
+      : ((a,b) => (fechaOrden(a.fechaPago) - fechaOrden(b.fechaPago)) || a.id.localeCompare(b.id)));
     let pend15 = 0; lista.forEach(c => pend15 += totalesComp(c).p15);
     const cerrado = aniosCerrados.has(anio);
     html += `<div class="arch-anio">
       <div class="arch-anio-h" data-anio="${esc(anio)}">${cerrado ? "▸" : "▾"} <b>${esc(anio)}</b>
-        <span class="muted">— ${lista.length} complementaria${lista.length===1?"":"s"} · pendiente de cobro (15%): ${fmtMoney(pend15)}</span></div>`;
+        <span class="muted">— ${lista.length} ${juicioMode ? "juicio" : "complementaria"}${lista.length===1?"":"s"} · pendiente de cobro (15%): ${fmtMoney(pend15)}</span></div>`;
     if(!cerrado){
       lista.forEach(c => {
         const claveOrden = f => stripAccents(f.name || "").toUpperCase().replace(/[^A-Z ,]/g, "").trim();
@@ -4239,7 +4242,7 @@ function _renderArchivo(cont){
           <button class="btn-expandir" data-expandir="${esc(c.id)}" title="${exp ? "Volver al tamaño normal (Esc)" : "Ver la complementaria a pantalla completa"}">${exp ? "🗗 REDUCIR" : "⛶ EXPANDIR"}</button>
           ${bannerVencidos(c)}
           <div class="arch-comp-h">
-            <button class="ver-btn${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA"}</button>
+            <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
             <b class="arch-titulo">${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
             <span>Fecha de pago: <input class="arch-fecha" data-fecha="${esc(c.id)}" value="${esc(c.fechaPago)}"></span>
