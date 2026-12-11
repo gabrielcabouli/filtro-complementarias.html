@@ -4205,6 +4205,7 @@ function _renderArchivo(cont){
   const q = stripAccents(archBusqueda).toUpperCase().trim();
   const porAnio = new Map();
   comps.forEach(c => { const k = juicioMode ? "Juicios" : c.anio; if(!porAnio.has(k)) porAnio.set(k, []); porAnio.get(k).push(c); });
+  if(juicioMode && !porAnio.size) porAnio.set("Juicios", []);   // el boton VER TODAS LAS CAUSAS siempre visible
   const anios = [...porAnio.keys()].sort((a,b) => b.localeCompare(a));   // año mas reciente arriba
 
   let html = juicioMode ? jueCabeceraHtml() + jueDatalist() : `<div class="panel arch-top">
@@ -4240,9 +4241,10 @@ function _renderArchivo(cont){
     const lista = porAnio.get(anio).sort(juicioMode ? ((a,b) => (ordenJuz(a) - ordenJuz(b)) || ((a.num||0) - (b.num||0)))
       : ((a,b) => (fechaOrden(a.fechaPago) - fechaOrden(b.fechaPago)) || a.id.localeCompare(b.id)));
     let pend15 = 0; lista.forEach(c => pend15 += totalesComp(c).p15);
-    const cerrado = aniosCerrados.has(anio);
+    const cerrado = juicioMode ? !juiVerTodas : aniosCerrados.has(anio);
+    const tituloGrupo = juicioMode ? (cerrado ? "VER TODAS LAS CAUSAS" : "OCULTAR TODAS LAS CAUSAS") : esc(anio);
     html += `<div class="arch-anio">
-      <div class="arch-anio-h" data-anio="${esc(anio)}">${cerrado ? "▸" : "▾"} <b>${esc(anio)}</b>
+      <div class="arch-anio-h" data-anio="${esc(anio)}">${cerrado ? "▸" : "▾"} <b>${tituloGrupo}</b>
         <span class="muted">— ${lista.length} ${juicioMode ? "juicio" : "complementaria"}${lista.length===1?"":"s"} · pendiente de cobro (15%): ${fmtMoney(pend15)}</span></div>`;
     if(!cerrado){
       lista.forEach(c => {
@@ -4412,7 +4414,9 @@ function conectarArchivo(cont){
   cont.querySelectorAll("[data-asigj-btn]").forEach(b => b.addEventListener("click", () => { const inp = cont.querySelector('[data-asigj="' + b.dataset.asigjBtn + '"]'); asignarJuicioAComplementaria(b.dataset.asigjBtn, inp ? inp.value : ""); }));
 
   cont.querySelectorAll(".arch-anio-h").forEach(h => h.addEventListener("click", () => {
-    const a = h.dataset.anio; aniosCerrados.has(a) ? aniosCerrados.delete(a) : aniosCerrados.add(a); renderArchivo(); }));
+    const a = h.dataset.anio;
+    if(cont.id === "tabPagoJuicios"){ juiVerTodas = !juiVerTodas; renderArchivo(); return; }
+    aniosCerrados.has(a) ? aniosCerrados.delete(a) : aniosCerrados.add(a); renderArchivo(); }));
   cont.querySelectorAll("[data-expandir]").forEach(b => b.addEventListener("click", () => {
     const id = b.dataset.expandir;
     archExpandida = archExpandida === id ? "" : id;
@@ -6517,13 +6521,15 @@ function jueFila(a, c, ms){
     _k: claveFila({docnum: a.docnum || "", beneficio: decreto, name: a.name || ""}) + "#" + Math.random().toString(36).slice(2, 8)};
 }
 // Carga un juicio nuevo con sus actores (máximo 3). Si ya estaba cargado, lo abre.
-function jueCargar(num, y4, base){
+function jueCargar(num, y4, base, elegido, pres){
   const id = jueId(num, y4);
   if(ARCHIVO[id] && !ARCHIVO[id].borrado){
     jueCerrar(); archAbiertos.add(id); renderArchivo(jueContenedor());
     alert("Ese juicio ya estaba cargado. Lo abrí para que lo revises.");
     return;
   }
+  if(base && base.actores && base.actores.length > JUI_MAX_ACTORES && !elegido){ jueElegirActores(num, y4, base); return; }
+  if(pres === undefined){ jueElegirPresupuesto(num, y4, base); return; }
   const ms = ahoraMs(), ahora = new Date().toISOString();
   const exp = jueExpteTxt(num, y4);
   const c = {id, tipo: "juicio", num, y4: y4 || null, complementaria: "Expte. " + exp, expte: exp,
@@ -6531,12 +6537,41 @@ function jueCargar(num, y4, base){
     fechaPago: "", anio: y4 ? String(y4) : "Sin año", guardado: ahora, actualizado: ahora, mod: ms, filas: []};
   const actores = base ? base.actores : [];
   c.filas = actores.slice(0, JUI_MAX_ACTORES).map(a => jueFila(a, c, ms));
+  if(pres && pres !== PRES_SIN) c.presupuesto = pres;
   ARCHIVO[id] = c;
   guardarArchivo();
   archAbiertos.add(id);
   jueCerrar();
   renderArchivo(jueContenedor());
-  if(actores.length > JUI_MAX_ACTORES) alert(`El juicio tiene ${actores.length} actores en la base. Se cargaron los primeros ${JUI_MAX_ACTORES} (es el máximo por juicio).`);
+}
+// Si el expediente trae mas de 3 clientes de la base, se eligen cuales son los correctos (hasta 3).
+function jueElegirActores(num, y4, base){
+  const lista = base.actores;
+  const cuerpo = `<p class="sub" style="margin:0 0 8px;">La base tiene ${lista.length} clientes en este expediente. Un juicio admite hasta ${JUI_MAX_ACTORES}: marcá los que corresponden.</p>`
+    + lista.map((a, i) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid #e2e8f0;"><input type="checkbox" data-jbact="${i}" style="margin-top:3px;"><span><b>${esc(a.name)}</b><br><span class="muted" style="font-size:12px;">DNI ${esc(a.docnum || "—")}${a.decreto ? " · DTO. " + esc(a.decreto) : ""}${a.telefono ? " · " + esc(a.telefono) : ""}</span></span></label>`).join("")
+    + `<div class="actions" style="justify-content:flex-end;margin-top:12px;"><button type="button" id="jbConfirmar">CARGAR CON LOS SELECCIONADOS</button></div><div id="jbMsg" style="color:#b91c1c;font-size:12px;margin-top:6px;"></div>`;
+  jueModal(`Elegí hasta ${JUI_MAX_ACTORES} actores · Expte. ${jueExpteTxt(num, y4)}`, cuerpo);
+  document.getElementById("jbConfirmar").addEventListener("click", () => {
+    const msg = document.getElementById("jbMsg");
+    const marcados = [...document.querySelectorAll("#jueModal [data-jbact]:checked")].map(x => lista[+x.dataset.jbact]);
+    if(!marcados.length){ msg.textContent = "Marcá al menos un actor."; return; }
+    if(marcados.length > JUI_MAX_ACTORES){ msg.textContent = `Un juicio admite como máximo ${JUI_MAX_ACTORES} actores.`; return; }
+    jueCargar(num, y4, Object.assign({}, base, {actores: marcados}), true);
+  });
+}
+// Antes de crear un juicio nuevo: a que presupuesto de pago se asigna.
+function jueElegirPresupuesto(num, y4, base){
+  const exp = jueExpteTxt(num, y4);
+  const lista = presLista();
+  const cuerpo = `<p class="sub" style="margin:0 0 10px;">Expte. ${esc(exp)}${base && base.caratula ? " — " + esc(base.caratula) : ""}<br>¿A qué presupuesto de pago querés asignar este juicio?</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;">`
+    + lista.map((p, i) => `<button type="button" class="secondary" data-jpres="${i}">${esc(p.replace("PRESUPUESTO DE PAGO ", ""))}</button>`).join("")
+    + `<button type="button" class="secondary" data-jpres="sin">SIN PRESUPUESTO</button></div>`;
+  jueModal("Presupuesto de pago", cuerpo);
+  document.querySelectorAll("#jueModal [data-jpres]").forEach(b => b.addEventListener("click", () => {
+    const v = b.dataset.jpres === "sin" ? PRES_SIN : lista[+b.dataset.jpres];
+    jueCargar(num, y4, base, true, v);
+  }));
 }
 function jueModal(titulo, cuerpo){
   jueCerrar();
@@ -6625,6 +6660,7 @@ const PRES_ID = "__presupuestos__";
 const PRES_SIN = "__SIN__";
 const PRES_BASE = [];
 for(let y = 2020; y <= 2030; y++) PRES_BASE.push("PRESUPUESTO DE PAGO " + y);
+let juiVerTodas = false;   // grupo de juicios desplegado (VER / OCULTAR TODAS LAS CAUSAS)
 let PRES_SEL = null;   // presupuesto elegido en la pestaña (null = ninguno elegido todavia)
 function presLista(){
   const p = ARCHIVO[PRES_ID];
@@ -6701,6 +6737,8 @@ function presNuevoDesdeInput(){
 document.addEventListener("click", e => {
   const t = e.target;
   if(!t || !t.closest) return;
+  const jb = t.closest("[data-jbcargar]");
+  if(jb){ const j = JBUSC_RES[+jb.dataset.jbcargar]; if(j) jueCargar(j.num, j.y4, j); return; }
   const chip = t.closest("#tabPagoJuicios [data-pres]");
   if(chip){ PRES_SEL = chip.dataset.pres; renderArchivo(jueContenedor()); return; }
   if(t.closest("#presNuevoBtn")) presNuevoDesdeInput();
@@ -6714,6 +6752,21 @@ document.addEventListener("change", e => {
   if(t.matches("select[data-presj]")){ presCambiarCausa(t.dataset.presj, t.value); renderArchivo(jueContenedor()); return; }
   if(t.matches("select[data-presf]")){ const [cid, i] = t.dataset.presf.split("|"); presCambiarActor(cid, +i, t.value); }
 });
+let JBUSC_RES = [];   // resultados de la base para la busqueda de la cabecera
+function jbResultadosHtml(){
+  const q = (archBusqueda || "").trim();
+  JBUSC_RES = q.length >= 2 ? jueBuscar(q, jueIndice()) : [];
+  if(q.length < 2) return "";
+  if(!JBUSC_RES.length) return `<div class="panel" style="margin-top:10px;color:var(--muted);">No encontré "${esc(q)}" en la base de clientes.</div>`;
+  return `<div class="panel" style="margin-top:10px;"><div style="font-size:13px;margin-bottom:6px;"><b>Juicios de la base de clientes</b> <span class="muted">para cargar en el juicio</span></div>`
+    + JBUSC_RES.map((j, i) => {
+        const ya = !!(ARCHIVO[jueId(j.num, j.y4)] && !ARCHIVO[jueId(j.num, j.y4)].borrado);
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e2e8f0;">
+          <div><b>Expte. ${esc(jueExpteTxt(j.num, j.y4))}</b> — ${esc(j.caratula || "sin carátula")}
+          <div class="muted" style="font-size:12px;">${j.decreto ? "DTO. " + esc(j.decreto) + " · " : ""}${j.juzgado ? "Juzgado " + esc(j.juzgado) + " · " : ""}${j.actores.length} en la base: ${esc(j.actores.map(a => a.name).join(", "))}</div></div>
+          <button type="button" class="${ya ? "secondary" : ""}" data-jbcargar="${i}">${ya ? "ABRIR" : "CARGAR ESTE JUICIO"}</button></div>`;
+      }).join("") + `</div>`;
+}
 function jueCabeceraHtml(){
   return `<div class="panel arch-top">
     <div class="row" style="justify-content:space-between;">
@@ -6726,6 +6779,7 @@ function jueCabeceraHtml(){
       </div>
     </div>
   </div>
+  ${jbResultadosHtml()}
   ${presBarraHtml()}`;
 }
 
