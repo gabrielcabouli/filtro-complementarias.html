@@ -2888,7 +2888,7 @@ function renderEmbargos(){
       <td><input data-emb="docnum" data-k="${k}" value="${esc(f.docnum || "")}" style="width:90px;"></td>
       <td><select data-emb="juzgado" data-k="${k}"><option value="">—</option>${juzOpts(f.juzgado)}</select></td>
       <td><select data-emb="tipo" data-k="${k}"><option value="particular" ${f.tipo === "mutual" ? "" : "selected"}>Particular</option><option value="mutual" ${f.tipo === "mutual" ? "selected" : ""}>Mutual 9%</option></select></td>
-      <td><input data-emb="expte" data-k="${k}" value="${esc(f.expte || "")}" style="width:110px;"><br><select data-emb="decreto" data-k="${k}"><option value="">Decreto —</option>${["2744/93","2140/13","380/17"].map(d => `<option value="${d}" ${f.decreto === d ? "selected" : ""}>${d}</option>`).join("")}</select></td>
+      <td><input data-emb="expte" data-k="${k}" value="${esc(f.expte || "")}" style="width:110px;">${pjnBotonExpte(f.expte)}<br><select data-emb="decreto" data-k="${k}"><option value="">Decreto —</option>${["2744/93","2140/13","380/17"].map(d => `<option value="${d}" ${f.decreto === d ? "selected" : ""}>${d}</option>`).join("")}</select></td>
       <td class="num"><input data-emb="bruto" data-k="${k}" value="${esc(f.bruto ? (+f.bruto).toFixed(2).replace(".", ",") : "")}" style="width:110px;text-align:right;"></td>
       <td><select data-emb="pct" data-k="${k}"><option value="15" ${f.pct === 15 ? "selected" : ""}>15%</option><option value="20" ${f.pct !== 15 ? "selected" : ""}>20%</option></select></td>
       <td class="num"><b>${fmtMoney(embHon(f))}</b></td>
@@ -3575,7 +3575,7 @@ function trCausaHtml(t){
   if(t.expte) p.push("Expte. " + esc(t.expte));
   if(t.actor) p.push("Actor: " + esc(t.actor));
   if(t.decreto) p.push("Decreto " + esc(t.decreto));
-  return `<div style="font-size:12px;color:#475569;margin-top:2px;">⚖️ ${p.join(" · ")}</div>`;
+  return `<div style="font-size:12px;color:#475569;margin-top:2px;">⚖️ ${p.join(" · ")}${pjnBotonExpte(t.expte)}</div>`;
 }
 function registrarTransf(){
   if(window._trEditando) return actualizarTransf();
@@ -5471,8 +5471,15 @@ function juicioElegidoOk(f){
   return true;
 }
 function listaJuicios(f){ return juiciosDeFila({caratula: f.caratulaOriginal || f.caratula}); }
+function pjnBotonExpte(txt){
+  const m = /^(\d+)\/(\d{2}|\d{4})$/.exec(String(txt || "").replace(/[.\s]/g, ""));
+  if(!m) return "";
+  return `<button type="button" class="btn-pjn" style="margin-left:4px;" data-pjn-numero="${esc(m[1])}" data-pjn-anio="${esc(m[2].length === 2 ? "20" + m[2] : m[2])}" title="Abrir el expediente en el PJN">🔎 ABRIR EN EL PJN</button>`;
+}
 function pjnBotones(f){
   const todas = listaJuicios(f);
+  const algunoPjn = todas.some(t => /^(\d+)\/(\d{2}|\d{4})$/.test(leerCaratula(t).expte || ""));
+  if(!algunoPjn && pjnBotonExpte(f.expte)) return `<div class="pjn-row"><span class="pjn-hint">Tocar para abrir expediente</span>${pjnBotonExpte(f.expte)}</div>`;
   if(!todas.length) return "";
   const hayVarias = todas.length > 1, elegido = !!f.caratulaOriginal;
   const opciones = todas.map((t, j) => {
