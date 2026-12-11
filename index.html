@@ -471,7 +471,7 @@
   <button class="tab" data-tab="tabEmbargos">⚖️ EMBARGOS <span id="embAvisos" class="tab-count deu"></span></button>
   <button class="tab" data-tab="tabClientes">👥 CLIENTES DEL ESTUDIO</button>
   <button class="tab" data-tab="tabFallecidos">🕊️ FALLECIDOS</button>
-  <button class="tab" data-tab="tabRecibos">🧾 RECIBOS DE PAGO</button>
+  <button class="tab" data-tab="tabRecibos">🧾 GENERAR RECIBOS DE PAGO</button>
   <button class="secondary mini" id="btnBloquear" style="margin-left:auto; align-self:center;" title="Cierra el programa; para volver a entrar pide la contraseña">🔒 Bloquear</button>
 </div>
 <div id="tabFiltro">
@@ -4192,7 +4192,7 @@ function _renderArchivo(cont){
   comps.forEach(c => { const k = juicioMode ? "Juicios" : c.anio; if(!porAnio.has(k)) porAnio.set(k, []); porAnio.get(k).push(c); });
   const anios = [...porAnio.keys()].sort((a,b) => b.localeCompare(a));   // año mas reciente arriba
 
-  let html = juicioMode ? jueCabeceraHtml() : `<div class="panel arch-top">
+  let html = juicioMode ? jueCabeceraHtml() + jueDatalist() : `<div class="panel arch-top">
     <div class="row" style="justify-content:space-between;">
       <div><b style="font-size:16px;">📚 Complementarias por año</b>
         <div class="sub" style="margin:4px 0 0;">Cada vez que tocás <b>Descargar PDF</b> o <b>Descargar CSV</b> en el filtro, la complementaria se guarda acá. Todo es editable: después de modificar un actor tocá <b>💾 Guardar</b> en su fila.</div></div>
@@ -4281,7 +4281,7 @@ function _renderArchivo(cont){
                   <div>${waButtonsHtml(f, true)}</div></td>
               <td><textarea data-f="caratula" rows="3" style="width:190px;">${esc((f.caratula||"").split("||").map(x=>x.trim()).join("\n"))}</textarea>${pjnBotones(f)}</td>
               <td><input data-f="beneficio" value="${esc(f.beneficio)}" style="width:85px;"></td>
-              <td class="num"><input data-f="bruto" value="${(f.bruto||0).toFixed(2)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}</td>
+              <td class="num"><input data-f="bruto" value="${(f.bruto||0).toFixed(2)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}${c.tipo === "juicio" ? `<div class="jue-asig" style="margin-top:4px;"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span><br><input list="dlComps" data-asig-nombre="${esc(c.id)}|${i}" placeholder="Elegí o escribí una nueva" style="width:150px;"> <button type="button" class="mini" data-asig="${esc(c.id)}|${i}">➜</button></div>` : ""}</td>
               <td class="num"><input data-f="desc" value="${(f.desc||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
               <td class="num"><input data-f="neto" value="${(f.neto||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
               <td class="num"><label class="pct-sel${(f.pct||20)===15?" on":""}"><input type="checkbox" data-pct="15" ${(f.pct||20)===15?"checked":""}> ${fmtMoney((f.bruto||0)*0.15)}</label></td>
@@ -4392,6 +4392,7 @@ function conectarArchivo(cont){
   on("#pjCargarPdf", "click", () => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
     inp.addEventListener("change", () => { if(inp.files[0]) cargarJuicioDesdePdf(inp.files[0]); }); inp.click(); });
   cont.querySelectorAll("[data-cobros]").forEach(b => b.addEventListener("click", () => { const [cid, ci] = b.dataset.cobros.split("|"); abrirCobros(cid, +ci); }));
+  cont.querySelectorAll("[data-asig]").forEach(b => b.addEventListener("click", () => { const [cid, ci] = b.dataset.asig.split("|"); const inp = cont.querySelector('[data-asig-nombre="' + b.dataset.asig + '"]'); asignarActorAComplementaria(cid, +ci, inp ? inp.value : ""); }));
 
   cont.querySelectorAll(".arch-anio-h").forEach(h => h.addEventListener("click", () => {
     const a = h.dataset.anio; aniosCerrados.has(a) ? aniosCerrados.delete(a) : aniosCerrados.add(a); renderArchivo(); }));
@@ -4446,9 +4447,11 @@ function conectarArchivo(cont){
     // Los cambios quedan en un "borrador" de la fila hasta que se toca GUARDAR
     const borrador = () => {
       if(!BORRADORES.has(clave)) BORRADORES.set(clave, JSON.parse(JSON.stringify(c.filas[i])));
+      if(c.tipo === "juicio") programarAutoGuardado(c.id);
       return BORRADORES.get(clave);
     };
     const marcarPendiente = () => {
+      if(c.tipo === "juicio") programarAutoGuardado(c.id);
       tr.classList.add("sin-guardar");
       const b = tr.querySelector("[data-guardarfila]");
       b.textContent = "💾 GUARDAR"; b.classList.add("pendiente");
@@ -5098,7 +5101,7 @@ function rcbGet(clave){ return (rcbStore().filas || []).find(x => x._k === clave
 function rcbGuardar(clave, datos){
   const c = rcbStore(); let f = c.filas.find(x => x._k === clave);
   if(!f){ f = {_k: clave, id: clave}; c.filas.push(f); }
-  Object.assign(f, datos, {mod: ahoraMs()}); c.mod = ahoraMs(); guardarArchivo();
+  Object.assign(f, datos, {mod: ahoraMs(), borrado: false}); c.mod = ahoraMs(); guardarArchivo();
 }
 // ---------- RECIBO DE PAGO desde EMBARGOS y desde la pestaña RECIBOS DE PAGO ----------
 function embClienteDe(f){
@@ -5141,7 +5144,7 @@ function abrirReciboSinCliente(){
 }
 function recibosRenderTab(){
   const cont = document.getElementById("tabRecibos"); if(!cont) return;
-  cont.innerHTML = `<div class="panel"><div><b style="font-size:16px;">🧾 Recibos de pago</b>
+  cont.innerHTML = `<div class="panel"><div><b style="font-size:16px;">🧾 Generar recibos de pago</b>
     <div class="sub" style="margin:4px 0 0;">Armá recibos para clientes de la base o para personas que no son clientes. Lo que cargues queda guardado y se sincroniza con EMBARGOS y el resto del sistema.</div></div>
     <div class="row" style="gap:10px;margin-top:12px;align-items:flex-end;flex-wrap:wrap;">
       <label>Buscar (nombre o DNI)<input type="text" id="recBuscar" placeholder="Escribí al menos 2 letras" autocomplete="off" style="width:320px;"></label>
@@ -5158,16 +5161,21 @@ function recibosRenderTab(){
     const fila = (titulo, sub, boton) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #e2e8f0;"><div><b>${esc(titulo)}</b> <span class="muted">${sub}</span></div>${boton}</div>`;
     let html = "";
     if(cli.length) html += `<div class="muted" style="font-size:12px;margin:4px 0;">CLIENTES DE LA BASE</div>` + cli.map((g, i) => fila(g.nombre, `DNI ${esc(g.docnum || "s/DNI")} · ${(g.juicios || []).length} juicio(s)`, `<button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recgen="${i}">🧾 GENERAR RECIBO</button>`)).join("");
-    if(guardados.length) html += `<div class="muted" style="font-size:12px;margin:8px 0 4px;">RECIBOS GUARDADOS</div>` + guardados.map(r => fila(r.nombre || "(sin nombre)", `DNI ${esc(r.dni || "s/DNI")} · ${esc(r.decreto || "sin decreto")}${r.importe ? " · $ " + esc(r.importe) : ""}`, `<button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recab="${esc(r._k)}">✏️ ABRIR</button>`)).join("");
+    if(guardados.length) html += `<div class="muted" style="font-size:12px;margin:8px 0 4px;">RECIBOS GUARDADOS</div>` + guardados.map(r => fila(r.nombre || "(sin nombre)", `DNI ${esc(r.dni || "s/DNI")} · ${esc(r.decreto || "sin decreto")}${r.importe ? " · $ " + esc(r.importe) : ""}`, `<button type="button" class="btn-recibo" style="width:auto;margin:0;" data-recab="${esc(r._k)}">✏️ EDITAR</button> <button type="button" class="danger" style="width:auto;margin:0;" data-recdel="${esc(r._k)}">🗑 BORRAR</button>`)).join("");
     out.innerHTML = html || (q ? `<div class="muted">Sin coincidencias.</div>` : "");
   };
   inp.addEventListener("input", pintar);
   pintar();
   cont.querySelector("#recSinCliente").addEventListener("click", abrirReciboSinCliente);
-  out.addEventListener("click", e => {
-    const a = e.target.closest("[data-recgen]"), b = e.target.closest("[data-recab]");
+  out.addEventListener("click", async e => {
+    const a = e.target.closest("[data-recgen]"), b = e.target.closest("[data-recab]"), d = e.target.closest("[data-recdel]");
     if(a) abrirReciboCliente(cli[+a.dataset.recgen]);
     else if(b) abrirReciboGuardado(b.dataset.recab);
+    else if(d){
+      const r = rcbGet(d.dataset.recdel); if(!r) return;
+      if(!await preguntar("¿Borrar este recibo guardado?", `Se borra el recibo de ${r.nombre || "(sin nombre)"}. No se puede deshacer.`, "Sí, borrar")) return;
+      r.borrado = true; r.mod = ahoraMs(); rcbStore().mod = ahoraMs(); guardarArchivo(); inp.dispatchEvent(new Event("input"));
+    }
   });
 }
 function abrirRecibo(c, f, clave, ext){
@@ -6751,6 +6759,56 @@ function abrirCobros(id, i){
     f.mod = ahoraMs(); ARCHIVO[id].mod = f.mod;
     guardarArchivo(); jueCerrar(); renderArchivo(jueContenedor());
   });
+}
+
+// ---------- juicios: guardado automático y asignación a complementaria ----------
+let jueAutoT = null;
+// En los juicios cada cambio se guarda solo (sin tocar GUARDAR): se confirma medio segundo después del último cambio
+function programarAutoGuardado(id){
+  clearTimeout(jueAutoT);
+  jueAutoT = setTimeout(() => {
+    guardarBorradoresDe(id, true);
+    const cont = jueContenedor(), act = document.activeElement;
+    if(cont && act && cont.contains(act) && /INPUT|TEXTAREA|SELECT/.test(act.tagName)){
+      jueAutoT = setTimeout(() => renderArchivo(cont), 1200);   // se está escribiendo: se redibuja después
+    } else renderArchivo(cont);
+  }, 500);
+}
+// Lista de complementarias existentes (para elegir al asignar un actor)
+function jueDatalist(){
+  const nombres = [...new Set(compsVivas().filter(c => c.tipo !== "juicio" && c.complementaria).map(c => c.complementaria))]
+    .sort((a, b) => a.localeCompare(b, "es"));
+  return `<datalist id="dlComps">${nombres.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>`;
+}
+// Pasa el actor (con sus cobros) a una complementaria existente o nueva. Sale del juicio.
+function asignarActorAComplementaria(jid, i, texto){
+  const nombre = String(texto || "").trim();
+  if(!nombre){ alert("Escribí o elegí una complementaria."); return; }
+  const especiales = [CEL_ID, TRANSF_ID, CUENTAS_ID, RCB_ID, EMB_ID, LIS_ID, FAL_ID, CDAT_ID];
+  if(especiales.includes(nombre) || nombre.indexOf("__") === 0){ alert("Ese nombre está reservado. Usá otro."); return; }
+  guardarBorradoresDe(jid, true);
+  const jc = ARCHIVO[jid], f = jc && jc.filas[i];
+  if(!f || f.borrado) return;
+  const ms = ahoraMs(), ahora = new Date().toISOString(), soloDig = s => String(s || "").replace(/\D/g, "");
+  const fechaCobro = (cobrosDe(f)[0] || {}).fecha || "";
+  let dest = ARCHIVO[nombre] && !ARCHIVO[nombre].borrado && ARCHIVO[nombre].tipo !== "juicio" ? ARCHIVO[nombre] : null;
+  if(!dest){
+    dest = {id: nombre, complementaria: nombre, anio: anioDeComplementaria(nombre, f.fechaPago || fechaCobro),
+      fechaPago: f.fechaPago || fechaCobro, guardado: ahora, actualizado: ahora, mod: ms, filas: []};
+  }
+  if(f.docnum && dest.filas.some(x => !x.borrado && soloDig(x.docnum) === soloDig(f.docnum))){
+    alert(`${nombreLindo(f.name)} ya está en la complementaria ${nombre}.`); return;
+  }
+  const nf = JSON.parse(JSON.stringify(f));
+  nf.complementaria = dest.complementaria;
+  if(!nf.fechaPago) nf.fechaPago = dest.fechaPago || fechaCobro;
+  nf._k = claveFila(nf) + "#" + Math.random().toString(36).slice(2, 8);
+  nf.mod = ms; delete nf.borrado;
+  dest.filas = (dest.filas || []).concat([nf]); dest.mod = ms; dest.actualizado = ahora;
+  ARCHIVO[dest.id] = dest;
+  f.borrado = true; f.mod = ms; jc.mod = ms; jc.actualizado = ahora;
+  guardarArchivo(); renderArchivo(jueContenedor());
+  alert(`${nombreLindo(nf.name)} pasó a la complementaria ${nombre}.`);
 }
 
 function exportarArchivo(){
