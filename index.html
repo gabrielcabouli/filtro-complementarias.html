@@ -4245,6 +4245,7 @@ function _renderArchivo(cont){
             <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
             <b class="arch-titulo">${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
+            ${c.tipo === "juicio" ? `<span class="jue-asig-h"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span> <input list="dlComps" data-asigj="${esc(c.id)}" placeholder="Elegí o escribí una nueva" style="width:190px;"> <button type="button" class="mini" data-asigj-btn="${esc(c.id)}">➜ ASIGNAR</button></span>` : ""}
             <span>Fecha de pago: <input class="arch-fecha" data-fecha="${esc(c.id)}" value="${esc(c.fechaPago)}"></span>
             <span class="muted">${filasVivas(c).length} clientes · ${t.abonados} abonaron</span>
             <span class="arch-pend" data-pend="${esc(c.id)}">Pendiente 15%: <b>${fmtMoney(t.p15)}</b> · 20%: <b>${fmtMoney(t.p20)}</b></span>
@@ -4281,7 +4282,7 @@ function _renderArchivo(cont){
                   <div>${waButtonsHtml(f, true)}</div></td>
               <td><textarea data-f="caratula" rows="3" style="width:190px;">${esc((f.caratula||"").split("||").map(x=>x.trim()).join("\n"))}</textarea>${pjnBotones(f)}</td>
               <td><input data-f="beneficio" value="${esc(f.beneficio)}" style="width:85px;"></td>
-              <td class="num"><input data-f="bruto" value="${(f.bruto||0).toFixed(2)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}${c.tipo === "juicio" ? `<div class="jue-asig" style="margin-top:4px;"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span><br><input list="dlComps" data-asig-nombre="${esc(c.id)}|${i}" placeholder="Elegí o escribí una nueva" style="width:150px;"> <button type="button" class="mini" data-asig="${esc(c.id)}|${i}">➜</button></div>` : ""}</td>
+              <td class="num"><input data-f="bruto" value="${(f.bruto||0).toFixed(2)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}</td>
               <td class="num"><input data-f="desc" value="${(f.desc||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
               <td class="num"><input data-f="neto" value="${(f.neto||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
               <td class="num"><label class="pct-sel${(f.pct||20)===15?" on":""}"><input type="checkbox" data-pct="15" ${(f.pct||20)===15?"checked":""}> ${fmtMoney((f.bruto||0)*0.15)}</label></td>
@@ -4392,7 +4393,7 @@ function conectarArchivo(cont){
   on("#pjCargarPdf", "click", () => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
     inp.addEventListener("change", () => { if(inp.files[0]) cargarJuicioDesdePdf(inp.files[0]); }); inp.click(); });
   cont.querySelectorAll("[data-cobros]").forEach(b => b.addEventListener("click", () => { const [cid, ci] = b.dataset.cobros.split("|"); abrirCobros(cid, +ci); }));
-  cont.querySelectorAll("[data-asig]").forEach(b => b.addEventListener("click", () => { const [cid, ci] = b.dataset.asig.split("|"); const inp = cont.querySelector('[data-asig-nombre="' + b.dataset.asig + '"]'); asignarActorAComplementaria(cid, +ci, inp ? inp.value : ""); }));
+  cont.querySelectorAll("[data-asigj-btn]").forEach(b => b.addEventListener("click", () => { const inp = cont.querySelector('[data-asigj="' + b.dataset.asigjBtn + '"]'); asignarJuicioAComplementaria(b.dataset.asigjBtn, inp ? inp.value : ""); }));
 
   cont.querySelectorAll(".arch-anio-h").forEach(h => h.addEventListener("click", () => {
     const a = h.dataset.anio; aniosCerrados.has(a) ? aniosCerrados.delete(a) : aniosCerrados.add(a); renderArchivo(); }));
@@ -6787,37 +6788,47 @@ function jueDatalist(){
     .sort((a, b) => a.localeCompare(b, "es"));
   return `<datalist id="dlComps">${nombres.map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>`;
 }
-// Pasa el actor (con sus cobros) a una complementaria existente o nueva. Sale del juicio.
-function asignarActorAComplementaria(jid, i, texto){
+// Asigna el juicio a una complementaria: pasan a ella los actores que tienen cobros (con sus cobros).
+// Los actores sin cobros quedan en el juicio. Si la complementaria no existe, se crea con ese nombre.
+function asignarJuicioAComplementaria(jid, texto){
   const nombre = String(texto || "").trim();
   if(!nombre){ alert("Escribí o elegí una complementaria."); return; }
   const especiales = [CEL_ID, TRANSF_ID, CUENTAS_ID, RCB_ID, EMB_ID, LIS_ID, FAL_ID, CDAT_ID];
   if(especiales.includes(nombre) || nombre.indexOf("__") === 0){ alert("Ese nombre está reservado. Usá otro."); return; }
   guardarBorradoresDe(jid, true);
-  const jc = ARCHIVO[jid], f = jc && jc.filas[i];
-  if(!f || f.borrado) return;
+  const jc = ARCHIVO[jid]; if(!jc) return;
+  const conCobros = filasVivas(jc).filter(f => cobrosDe(f).length > 0);
+  if(!conCobros.length){ alert("Ningún actor de este juicio tiene cobros para asignar.\nCargá el PDF de pago o los COBROS primero."); return; }
   const ms = ahoraMs(), ahora = new Date().toISOString(), soloDig = s => String(s || "").replace(/\D/g, "");
-  const fechaCobro = (cobrosDe(f)[0] || {}).fecha || "";
+  const fechaDe = f => f.fechaPago || (cobrosDe(f)[0] || {}).fecha || "";
   let dest = ARCHIVO[nombre] && !ARCHIVO[nombre].borrado && ARCHIVO[nombre].tipo !== "juicio" ? ARCHIVO[nombre] : null;
   if(!dest){
-    dest = {id: nombre, complementaria: nombre, anio: anioDeComplementaria(nombre, f.fechaPago || fechaCobro),
-      fechaPago: f.fechaPago || fechaCobro, guardado: ahora, actualizado: ahora, mod: ms, filas: []};
+    const fp = fechaDe(conCobros[0]);
+    dest = {id: nombre, complementaria: nombre, anio: anioDeComplementaria(nombre, fp), fechaPago: fp,
+      guardado: ahora, actualizado: ahora, mod: ms, filas: []};
   }
-  if(f.docnum && dest.filas.some(x => !x.borrado && soloDig(x.docnum) === soloDig(f.docnum))){
-    alert(`${nombreLindo(f.name)} ya está en la complementaria ${nombre}.`); return;
+  const movidos = [], repetidos = [];
+  conCobros.forEach(f => {
+    if(f.docnum && dest.filas.some(x => !x.borrado && soloDig(x.docnum) === soloDig(f.docnum))){ repetidos.push(nombreLindo(f.name)); return; }
+    const nf = JSON.parse(JSON.stringify(f));
+    nf.complementaria = dest.complementaria;
+    if(!nf.fechaPago) nf.fechaPago = dest.fechaPago || "";
+    nf._k = claveFila(nf) + "#" + Math.random().toString(36).slice(2, 8);
+    nf.mod = ms; delete nf.borrado;
+    dest.filas = dest.filas.concat([nf]);
+    f.borrado = true; f.mod = ms;
+    movidos.push(nombreLindo(f.name));
+  });
+  if(movidos.length){
+    dest.mod = ms; dest.actualizado = ahora; ARCHIVO[dest.id] = dest;
+    jc.mod = ms; jc.actualizado = ahora;
+    guardarArchivo(); renderArchivo(jueContenedor());
   }
-  const nf = JSON.parse(JSON.stringify(f));
-  nf.complementaria = dest.complementaria;
-  if(!nf.fechaPago) nf.fechaPago = dest.fechaPago || fechaCobro;
-  nf._k = claveFila(nf) + "#" + Math.random().toString(36).slice(2, 8);
-  nf.mod = ms; delete nf.borrado;
-  dest.filas = (dest.filas || []).concat([nf]); dest.mod = ms; dest.actualizado = ahora;
-  ARCHIVO[dest.id] = dest;
-  f.borrado = true; f.mod = ms; jc.mod = ms; jc.actualizado = ahora;
-  guardarArchivo(); renderArchivo(jueContenedor());
-  alert(`${nombreLindo(nf.name)} pasó a la complementaria ${nombre}.`);
+  const sinCobro = filasVivas(jc).filter(f => !cobrosDe(f).length).map(f => nombreLindo(f.name));
+  alert((movidos.length ? `Pasaron a la complementaria ${nombre}: ${movidos.join(", ")}.` : "No se movió nadie.") +
+    (repetidos.length ? `\nYa estaban en ${nombre}: ${repetidos.join(", ")}.` : "") +
+    (sinCobro.length ? `\nQuedan en el juicio (sin cobros): ${sinCobro.join(", ")}.` : ""));
 }
-
 function exportarArchivo(){
   const blob = new Blob([JSON.stringify({version:1, exportado:new Date().toISOString(), archivo:ARCHIVO}, null, 1)], {type:"application/json"});
   const a = document.createElement("a");
