@@ -409,7 +409,7 @@
   }
   #printArea th, #printArea td{
     border:0.6pt solid #b8c0cc; padding:5px 4px; vertical-align:middle;
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.35;
+    overflow:hidden; white-space:normal; overflow-wrap:break-word; word-break:normal; line-height:1.35;   /* el nombre sigue en renglones, no se corta */
   }
   #printArea thead{display:table-header-group;}
   #printArea tr{page-break-inside:avoid;}
@@ -5764,6 +5764,9 @@ function falLeyendaCli(g){
 }
 // Link al PJN para un expediente. El PJN no tiene URL por expediente verificada: se abre la consulta y el número se copia al portapapeles.
 function pjnLink(n){
+  // Expediente con formato N/AAAA: abre el expediente en la sesion del PJN (igual que los demas botones). Sin href: no abre pestañas nuevas.
+  const m = /^(\d+)\/(\d{2}|\d{4})$/.exec(String(n || "").replace(/[.\s]/g, ""));
+  if(m) return `<a role="button" tabindex="0" data-pjn="${esc(n)}" data-pjn-numero="${esc(m[1])}" data-pjn-anio="${esc(m[2].length === 2 ? "20" + m[2] : m[2])}" title="Abre el expediente en el PJN" style="color:#1d4ed8;cursor:pointer;text-decoration:underline;">${esc(n)} 🔎 PJN</a>`;
   return `<a href="https://scw.pjn.gov.ar/scw/home.seam" target="_blank" rel="noopener" data-pjn="${esc(n)}" title="Abre la consulta del PJN y copia el número de expediente" style="color:#1d4ed8;">${esc(n)} 🔗 PJN</a>`;
 }
 // Número para WhatsApp (Argentina). Si el número no tiene código de país, se asume celular (549). Si no se puede armar, no hay link.
