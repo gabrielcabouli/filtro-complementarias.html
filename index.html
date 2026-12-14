@@ -4098,6 +4098,8 @@ const archAbiertos = new Set();   // complementarias desplegadas
 let archExpandida = "";            // complementaria abierta a pantalla completa
 const aniosCerrados = new Set();
 
+// No pagaron: sin honorarios abonados y sin ningún cobro marcado SÍ PAGÓ
+function noPagaronDe(c){ return filasVivas(c).filter(f => f.hon !== "abono" && !cobrosDe(f).some(x => x.pago === "si")); }
 function totalesComp(c){
   let p15 = 0, p20 = 0, t15 = 0, t20 = 0, abonados = 0;
   filasVivas(c).forEach(f => {
@@ -4264,6 +4266,8 @@ function _renderArchivo(cont){
         html += `<div class="arch-comp${exp ? " expandida" : ""}" data-id="${esc(c.id)}">
           <button class="btn-expandir" data-expandir="${esc(c.id)}" title="${exp ? "Volver al tamaño normal (Esc)" : "Ver la complementaria a pantalla completa"}">${exp ? "🗗 REDUCIR" : "⛶ EXPANDIR"}</button>
           ${bannerVencidos(c)}
+          ${c.tipo === "juicio" && JUI_AVISO && JUI_AVISO.id === c.id ? `<div style="background:#fff7d6;border:1px solid #d4a017;border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;"><b>Pago cargado: ${JUI_AVISO.n} cobro(s) nuevos.</b> ¿A qué complementaria los asignás? <input list="dlComps" data-avisoasig="${esc(c.id)}" placeholder="Elegí o escribí una complementaria" style="width:220px;"> <button type="button" class="mini" data-avisoasig-btn="${esc(c.id)}">ASIGNAR</button> <button type="button" class="mini secondary" data-avisoclose="1">Ahora no</button></div>` : ""}
+          ${(() => { const np = noPagaronDe(c); return np.length ? `<div style="background:#fde8e8;border:1px solid #c0392b;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px;color:#7b1d1d;"><b>No pagaron (${np.length}):</b> ${np.map(f => esc(nombreLindo(f.name))).join(", ")}</div>` : ""; })()}
           <div class="arch-comp-h">
             <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
@@ -4413,6 +4417,8 @@ function conectarArchivo(cont){
   on("#pjCargarPdf", "click", () => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
     inp.addEventListener("change", () => { if(inp.files[0]) cargarJuicioDesdePdf(inp.files[0]); }); inp.click(); });
   cont.querySelectorAll("[data-cobros]").forEach(b => b.addEventListener("click", () => { const [cid, ci] = b.dataset.cobros.split("|"); abrirCobros(cid, +ci); }));
+  cont.querySelectorAll("[data-avisoasig-btn]").forEach(b => b.addEventListener("click", () => { const id = b.dataset.avisoasigBtn; const inp = cont.querySelector('[data-avisoasig="' + id + '"]'); JUI_AVISO = null; asignarJuicioAComplementaria(id, inp ? inp.value : ""); renderArchivo(cont); }));
+  cont.querySelectorAll("[data-avisoclose]").forEach(b => b.addEventListener("click", () => { JUI_AVISO = null; renderArchivo(cont); }));
   cont.querySelectorAll("[data-asigj-btn]").forEach(b => b.addEventListener("click", () => { const inp = cont.querySelector('[data-asigj="' + b.dataset.asigjBtn + '"]'); asignarJuicioAComplementaria(b.dataset.asigjBtn, inp ? inp.value : ""); }));
 
   cont.querySelectorAll(".arch-anio-h").forEach(h => h.addEventListener("click", () => {
@@ -6866,6 +6872,15 @@ function cargarJuicioDesdePdf(file){
   textoDePdf(file).then(txt => procesarPdfDePago(txt, file.name))
     .catch(e => alert("No se pudo leer el PDF: " + e.message));
 }
+let JUI_AVISO = null;
+// Busca un cobro ya cargado (mismo comprobante, fecha e importe) en todo el archivo, aunque ya esté en una complementaria
+function cobroExistente(sig){
+  for(const c of Object.values(ARCHIVO)){
+    if(!c || c.borrado || !Array.isArray(c.filas)) continue;
+    for(const f of c.filas){ if(!f.borrado && cobrosDe(f).some(x => x.sig === sig)) return {c, f}; }
+  }
+  return null;
+}   // aviso de 'asigná la complementaria' tras cargar un pago
 function procesarPdfDePago(txt, origen){
   const r = leerPdfDePago(txt);
   if(!r.expte){ alert("No encontré el número de expediente en el PDF (busco “Expte. Nº” en el escrito).\nSi el PDF no lo trae, usá ➕ CARGAR JUICIO CON NUMERO DE EXPEDIENTE."); return; }
@@ -6880,6 +6895,9 @@ function procesarPdfDePago(txt, origen){
   const ms = ahoraMs(), soloDig = s => String(s || "").replace(/\D/g, "");
   const cargados = [], yaEstaban = [], sinLugar = [];
   r.listados.forEach(it => {
+    const sig0 = [r.comp || it.comp || "", r.fecha || "", it.neto.toFixed(2)].join("|");
+    const ex0 = cobroExistente(sig0);
+    if(ex0){ yaEstaban.push(nombreLindo(it.name) + " (ya está en " + (ex0.c.tipo === "juicio" ? "este expediente" : "complementaria " + ex0.c.complementaria) + ")"); return; }
     let f = filasVivas(c).find(x => (it.dni && soloDig(x.docnum) === it.dni) || mismoNombre(x.name, it.name));
     if(!f){
       if(filasVivas(c).length >= JUI_MAX_ACTORES){ sinLugar.push(nombreLindo(it.name)); return; }
@@ -6897,12 +6915,17 @@ function procesarPdfDePago(txt, origen){
   });
   const sinCobro = filasVivas(c).filter(f => !cobrosDe(f).some(x => x.pago === "si")).map(f => nombreLindo(f.name));
   c.mod = ms; c.actualizado = new Date().toISOString();
+  JUI_AVISO = cargados.length ? {id, n: cargados.length} : null;
+  if(!presFiltra(c)) PRES_SEL = c.presupuesto || PRES_SIN;
+  juiVerTodas = true;   // que la causa se vea aunque no tenga presupuesto elegido
   ARCHIVO[id] = c; guardarArchivo(); archAbiertos.add(id); renderArchivo(jueContenedor());
   alert(`Pago cargado en Expte. ${c.expte}${r.fecha ? " (acreditado el " + r.fecha + ")" : ""}.\n\n` +
     (cargados.length ? "Cobros nuevos: " + cargados.join(", ") + "\n" : "") +
     (yaEstaban.length ? "Ya estaban cargados (no se duplican): " + yaEstaban.join(", ") + "\n" : "") +
     (sinLugar.length ? `No entraron (máximo ${JUI_MAX_ACTORES} actores): ` + sinLugar.join(", ") + "\n" : "") +
     (sinCobro.length ? "Actores sin ningún cobro cargado: " + sinCobro.join(", ") + "\n(si no cobraron o falleció, quedan así)" : ""));
+  const elC = document.querySelector('.arch-comp[data-id="' + id + '"]');
+  if(elC) elC.scrollIntoView({behavior: "smooth", block: "start"});
 }
 // Modal de cobros de un actor: varios pagos, cada uno SÍ PAGÓ / NO PAGÓ
 function abrirCobros(id, i){
