@@ -6824,6 +6824,13 @@ function mismoNombre(a, b){
 // Cada recibo es un cobro; si una persona tiene dos recibos, se cargan los dos.
 function listadosDeRecibos(t){
   const out = [], num = s => redondo(parseFloat(String(s).replace(/,/g, "")));
+  // titular por número de beneficio (73-028146/0 = 730281460): nombre y documento de la liquidación
+  const porBeneficio = {};
+  for(const m of t.matchAll(/APELLIDO Y NOMBRES:\s*(.+?)\s+BENEFICIO:\s*(\d{2})-(\d{6})\//g)){
+    const ant = t.slice(Math.max(0, m.index - 300), m.index);
+    const d = [...ant.matchAll(/(?:DNI|LE|LC|CI|DU)\s*(\d{6,8})\s+DATOS REFERENCIALES/g)].pop();
+    if(d) porBeneficio[m[2] + m[3]] = {name: m[1].trim(), dni: d[1]};
+  }
   const re = /(\d{1,3}(?:,\d{3})*\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s+(\d{1,3}(?:,\d{3})*\.\d{2})\s+SE ACREDITA/g;
   let prevEnd = 0, m;
   while((m = re.exec(t))){
@@ -6831,10 +6838,17 @@ function listadosDeRecibos(t){
     const ven = t.slice(Math.max(prevEnd, m.index - 700), m.index);
     prevEnd = m.index + m[0].length;
     if(Math.abs(bruto - desc - neto) > 0.02) continue;
-    const per = /([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,.'\-]{3,}?)\s+(?:DNI|LE|LC|CI|DU)\s*(\d{6,8})/.exec(ven);
-    if(!per) continue;
+    const ben = [...ven.matchAll(/(\d{2}) (\d{6}) (\d) \d{6}\/\d{2}/g)].pop();
+    const quien = ben ? porBeneficio[ben[1] + ben[2] + ben[3]] : null;
+    let nombre, dni;
+    if(quien){ nombre = quien.name; dni = quien.dni; }
+    else {
+      const per = /([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,.'\-]{3,}?)\s+(?:DNI|LE|LC|CI|DU)\s*(\d{6,8})/.exec(ven);
+      if(!per) continue;
+      nombre = per[1]; dni = per[2];
+    }
     const comps = [...ven.matchAll(/\b(\d{6}[A-Z]\d)\b/g)];
-    out.push({name: per[1].replace(/^D\.\s+/, "").replace(/,\s*/g, ", ").trim(), dni: per[2], neto, desc, bruto, comp: comps.length ? comps[comps.length - 1][1] : ""});
+    out.push({name: nombre.replace(/^D\.\s+/, "").replace(/,\s*/g, ", ").trim(), dni: dni, neto, desc, bruto, comp: comps.length ? comps[comps.length - 1][1] : ""});
   }
   return out;
 }
