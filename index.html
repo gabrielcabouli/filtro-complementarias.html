@@ -83,6 +83,10 @@
   tr.pagado td{background:#ecfdf3 !important;}
   tr.arch-fila.pagado td{position:relative;}
   tr.arch-fila.pagado td::after{content:""; position:absolute; inset:0; pointer-events:none; z-index:2; background:repeating-linear-gradient(-45deg, rgba(21,128,61,.34) 0 2px, transparent 2px 12px);}
+  tr.arch-fila.tachado td{position:relative; color:#000 !important; text-decoration:line-through; text-decoration-thickness:2px;}
+  tr.arch-fila.tachado td:first-child{overflow:visible;}
+  .causal-tach{position:absolute; left:8px; top:50%; transform:translateY(-50%); z-index:3; background:rgba(17,17,17,.92); color:#fff; font-size:56px; font-weight:700; line-height:1.2; padding:24px 60px; min-width:900px; text-align:center; border-radius:16px; white-space:nowrap; box-shadow:0 8px 24px rgba(0,0,0,.45); pointer-events:none;}
+  tr.arch-fila.tachado td::after{content:""; position:absolute; inset:0; pointer-events:none; z-index:2; background:repeating-linear-gradient(-45deg, rgba(0,0,0,.6) 0 2px, transparent 2px 12px);}
   tr.repartido td{background:#a9c8fa !important;}
   tr.repartido td:not(.estado):not(.col-num){opacity:1;}
   .btn-recibo{display:block; margin:5px 0 0 auto; background:#be185d; color:#fff; font-size:10px; font-weight:800; padding:6px 8px; border-radius:6px; line-height:1.2; white-space:normal; width:108px; text-align:center; border:none; cursor:pointer;}
@@ -4271,7 +4275,7 @@ function _renderArchivo(cont){
           <div class="arch-comp-h">
             <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
-            <b class="arch-titulo">${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
+            <b class="arch-titulo"${c.tipo === "juicio" ? ' style="font-size:18px;"' : ""}>${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
             ${c.tipo === "juicio" ? presSelHtml(c) : ""}
             ${c.tipo === "juicio" ? `<span class="jue-asig-h"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span> <input list="dlComps" data-asigj="${esc(c.id)}" placeholder="Elegí o escribí una nueva" style="width:190px;"> <button type="button" class="mini" data-asigj-btn="${esc(c.id)}">➜ ASIGNAR</button></span>` : ""}
             <span>Fecha de pago: <input class="arch-fecha" data-fecha="${esc(c.id)}" value="${esc(c.fechaPago)}"></span>
@@ -4293,8 +4297,8 @@ function _renderArchivo(cont){
             const borrador = BORRADORES.get(c.id + "|" + i);
             const f = borrador || fGuardada;
             const pag = (f.hon === "abono" ? " pagado" : "") + (f.rep ? " repartido" : "");
-            html += `<tr class="arch-fila${pag}${borrador ? " sin-guardar" : ""}" data-id="${esc(c.id)}" data-i="${i}">
-              <td class="num col-num">
+            html += `<tr class="arch-fila${pag}${f.tachado ? " tachado" : ""}${borrador ? " sin-guardar" : ""}" data-id="${esc(c.id)}" data-i="${i}">
+              <td class="num col-num">${f.tachado ? `<div class="causal-tach">CAUSAL: ${esc(f.tachado.causal)}</div>` : ""}
                 <label class="chk avisado${f.avisado === "si" ? " on" : ""}"><input type="checkbox" data-chk="avisado" data-v="si" ${f.avisado === "si" ? "checked" : ""}> ${f.avisado === "si" ? "CLIENTE AVISADO" : "CLIENTE SIN AVISAR"}</label>
                 ${avisoBloque(f)}
                 ${segundoBloque(f)}
@@ -4331,6 +4335,7 @@ function _renderArchivo(cont){
                 <div class="rep-btns"><button type="button" class="btn-ver-rep" data-ver-rep="1">VER REPARTO HONORARIOS</button><button type="button" class="btn-rep${f.rep ? " on" : ""}" data-rep-btn="1" aria-pressed="${f.rep ? "true" : "false"}">${f.rep ? "✓ " : ""}HONORARIOS REPARTIDOS</button></div></td>
               <td class="estado acciones-fila">
                 <button class="btn-guardar-fila${borrador ? " pendiente" : ""}" data-guardarfila="1">${borrador ? "💾 GUARDAR" : (ultimaFilaGuardada === c.id + "|" + i ? "✓ Guardado" : "💾 Guardar")}</button>
+                <button class="secondary mini" data-tachar="1">${f.tachado ? "DESTACHAR" : "TACHAR ACTOR"}</button>
                 <button class="danger" data-delfila="1">Quitar</button>
               </td>
             </tr>`;
@@ -4627,6 +4632,21 @@ function conectarArchivo(cont){
       }
       ultimaFilaGuardada = clave;
       renderArchivo();
+    });
+    tr.querySelector("[data-tachar]").addEventListener("click", async () => {
+      const f = c.filas[i];
+      if(f.tachado){
+        if(await preguntar(`¿Destachar a ${f.name || "este actor"}?`, "Vuelve a aparecer sin tachar.", "Sí, destachar")){
+          c.filas[i] = Object.assign({}, f, {tachado: null, mod: ahoraMs()});
+          if(BORRADORES.has(clave)) BORRADORES.get(clave).tachado = null;
+          guardarArchivo(); renderArchivo(); }
+        return;
+      }
+      const causal = await pedirCausal(f.name || "este actor");
+      if(causal === null) return;
+      c.filas[i] = Object.assign({}, f, {tachado: {causal, fecha: new Date().toISOString().slice(0, 10)}, mod: ahoraMs()});
+      if(BORRADORES.has(clave)) BORRADORES.get(clave).tachado = c.filas[i].tachado;
+      guardarArchivo(); renderArchivo();
     });
     tr.querySelector("[data-delfila]").addEventListener("click", async () => {
       const f = c.filas[i];
@@ -6412,6 +6432,30 @@ function abrirDesdeEnlace(ultimoIntento){
 }
 
 // Ventana de confirmacion propia (bien visible; no depende de los avisos del navegador)
+// Pide la causal para tachar a un actor. Devuelve el texto, o null si cancela.
+function pedirCausal(nombre){
+  return new Promise(res => {
+    const ov = document.createElement("div");
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;";
+    ov.innerHTML = `<div style="background:#fff;color:#111;border-radius:16px;padding:32px;width:min(760px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.35);">
+      <h3 style="margin:0 0 22px;font-size:30px;">Tachar a ${esc(nombre)}</h3>
+      <label style="display:block;font-size:26px;font-weight:700;margin-bottom:26px;">CAUSAL:<br><input id="causalTxt" type="text" placeholder="Escribí la causal" style="width:100%;font-size:24px;padding:12px 14px;margin-top:10px;"></label>
+      <div style="display:flex;gap:12px;justify-content:flex-end;">
+        <button type="button" id="causalNo" class="secondary" style="font-size:20px;padding:12px 22px;">Cancelar</button>
+        <button type="button" id="causalOk" style="font-size:20px;padding:12px 26px;">TACHAR</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    const fin = v => { ov.remove(); res(v); };
+    ov.addEventListener("click", e => { if(e.target === ov) fin(null); });
+    ov.querySelector("#causalNo").addEventListener("click", () => fin(null));
+    ov.querySelector("#causalOk").addEventListener("click", () => {
+      const v = ov.querySelector("#causalTxt").value.trim();
+      if(!v){ alert("Escribí la causal."); return; }
+      fin(v);
+    });
+    setTimeout(() => { const i = ov.querySelector("#causalTxt"); if(i) i.focus(); }, 50);
+  });
+}
 function preguntar(titulo, detalle, textoSi){
   return new Promise(ok => {
     const m = document.createElement("div");
@@ -6898,6 +6942,7 @@ function abrirAsignarTrasPago(id, n){
     <p style="margin:0 0 14px;font-size:13px;color:#444;">Elegí a qué complementaria y a qué presupuesto de pago se asignan.</p>
     <label style="display:block;font-size:13px;margin-bottom:10px;">Complementaria<br><input id="asigPagoComp" list="dlComps" placeholder="Elegí o escribí una complementaria" style="width:100%;"></label>
     <label style="display:block;font-size:13px;margin-bottom:16px;">Presupuesto de pago<br><select id="asigPagoPres" style="width:100%;"><option value="">Sin presupuesto</option>${presOpciones(c && c.presupuesto)}</select></label>
+    <p id="asigPagoNota" style="margin:0 0 12px;font-size:13px;color:#7a5a00;"></p>
     <div style="display:flex;gap:8px;justify-content:flex-end;">
       <button type="button" id="asigPagoNo" class="secondary">Ahora no</button>
       <button type="button" id="asigPagoOk">ASIGNAR</button>
@@ -6909,7 +6954,14 @@ function abrirAsignarTrasPago(id, n){
   ov.querySelector("#asigPagoOk").addEventListener("click", () => {
     const dest = ov.querySelector("#asigPagoComp").value.trim();
     const pres = ov.querySelector("#asigPagoPres").value;
-    if(!dest){ alert("Elegí o escribí una complementaria."); return; }
+    if(!dest && !pres){ alert("Elegí una complementaria o un presupuesto."); return; }
+    if(!dest){
+      const jp = ARCHIVO[id];
+      if(jp){ jp.presupuesto = pres; jp.mod = ahoraMs(); guardarArchivo(); }
+      const nota = ov.querySelector("#asigPagoNota"); if(nota) nota.textContent = "Presupuesto guardado. Falta elegir la complementaria.";
+      renderArchivo(jueContenedor());
+      return;
+    }
     cerrar();
     JUI_AVISO = null;
     asignarJuicioAComplementaria(id, dest);
