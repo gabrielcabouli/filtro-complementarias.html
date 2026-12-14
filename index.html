@@ -6872,6 +6872,43 @@ function cargarJuicioDesdePdf(file){
   textoDePdf(file).then(txt => procesarPdfDePago(txt, file.name))
     .catch(e => alert("No se pudo leer el PDF: " + e.message));
 }
+// Ventana que sale al cargar un pago: a qué complementaria y a qué presupuesto de pago se asigna
+function abrirAsignarTrasPago(id, n){
+  const viejo = document.getElementById("asigPagoOverlay"); if(viejo) viejo.remove();
+  const c = ARCHIVO[id];
+  const ov = document.createElement("div");
+  ov.id = "asigPagoOverlay";
+  ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;";
+  ov.innerHTML = `<div style="background:#fff;color:#111;border-radius:12px;padding:20px;width:min(520px,92vw);box-shadow:0 8px 30px rgba(0,0,0,.3);">
+    <h3 style="margin:0 0 6px;font-size:18px;">Pago cargado: ${n} cobro(s) nuevos</h3>
+    <p style="margin:0 0 14px;font-size:13px;color:#444;">Elegí a qué complementaria y a qué presupuesto de pago se asignan.</p>
+    <label style="display:block;font-size:13px;margin-bottom:10px;">Complementaria<br><input id="asigPagoComp" list="dlComps" placeholder="Elegí o escribí una complementaria" style="width:100%;"></label>
+    <label style="display:block;font-size:13px;margin-bottom:16px;">Presupuesto de pago<br><select id="asigPagoPres" style="width:100%;"><option value="">Sin presupuesto</option>${presOpciones(c && c.presupuesto)}</select></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button type="button" id="asigPagoNo" class="secondary">Ahora no</button>
+      <button type="button" id="asigPagoOk">ASIGNAR</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const cerrar = () => ov.remove();
+  ov.addEventListener("click", e => { if(e.target === ov) cerrar(); });
+  ov.querySelector("#asigPagoNo").addEventListener("click", cerrar);
+  ov.querySelector("#asigPagoOk").addEventListener("click", () => {
+    const dest = ov.querySelector("#asigPagoComp").value.trim();
+    const pres = ov.querySelector("#asigPagoPres").value;
+    if(!dest){ alert("Elegí o escribí una complementaria."); return; }
+    cerrar();
+    JUI_AVISO = null;
+    asignarJuicioAComplementaria(id, dest);
+    const d = ARCHIVO[dest];
+    if(pres && d && d.tipo !== "juicio" && !d.borrado){
+      d.presupuesto = pres;
+      (d.filas || []).forEach(f => { if(!f.borrado) f.presupuesto = pres; });
+      d.mod = ahoraMs(); guardarArchivo();
+    }
+    renderArchivo(jueContenedor());
+  });
+  setTimeout(() => { const i = ov.querySelector("#asigPagoComp"); if(i) i.focus(); }, 50);
+}
 let JUI_AVISO = null;
 // Busca un cobro ya cargado (mismo comprobante, fecha e importe) en todo el archivo, aunque ya esté en una complementaria
 function cobroExistente(sig){
@@ -6897,7 +6934,7 @@ function procesarPdfDePago(txt, origen){
   r.listados.forEach(it => {
     const sig0 = [r.comp || it.comp || "", r.fecha || "", it.neto.toFixed(2)].join("|");
     const ex0 = cobroExistente(sig0);
-    if(ex0){ yaEstaban.push(nombreLindo(it.name) + " (ya está en " + (ex0.c.tipo === "juicio" ? "este expediente" : "complementaria " + ex0.c.complementaria) + ")"); return; }
+    if(ex0){ filasVivas(c).forEach(f => { if(!cobrosDe(f).length && ((it.dni && soloDig(f.docnum) === it.dni) || mismoNombre(f.name, it.name))){ f.borrado = true; f.mod = ms; } }); yaEstaban.push(nombreLindo(it.name) + " (ya está en " + (ex0.c.tipo === "juicio" ? "este expediente" : "complementaria " + ex0.c.complementaria) + ")"); return; }
     let f = filasVivas(c).find(x => (it.dni && soloDig(x.docnum) === it.dni) || mismoNombre(x.name, it.name));
     if(!f){
       if(filasVivas(c).length >= JUI_MAX_ACTORES){ sinLugar.push(nombreLindo(it.name)); return; }
@@ -6926,6 +6963,7 @@ function procesarPdfDePago(txt, origen){
     (sinCobro.length ? "Actores sin ningún cobro cargado: " + sinCobro.join(", ") + "\n(si no cobraron o falleció, quedan así)" : ""));
   const elC = document.querySelector('.arch-comp[data-id="' + id + '"]');
   if(elC) elC.scrollIntoView({behavior: "smooth", block: "start"});
+  if(cargados.length) abrirAsignarTrasPago(id, cargados.length);
 }
 // Modal de cobros de un actor: varios pagos, cada uno SÍ PAGÓ / NO PAGÓ
 function abrirCobros(id, i){
