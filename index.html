@@ -6951,9 +6951,15 @@ function procesarPdfDePago(txt, origen){
     if(ex0){ filasVivas(c).forEach(f => { if(!cobrosDe(f).length && ((it.dni && soloDig(f.docnum) === it.dni) || mismoNombre(f.name, it.name))){ f.borrado = true; f.mod = ms; } }); yaEstaban.push(nombreLindo(it.name) + " (ya está en " + (ex0.c.tipo === "juicio" ? "este expediente" : "complementaria " + ex0.c.complementaria) + ")"); return; }
     let f = filasVivas(c).find(x => (it.dni && soloDig(x.docnum) === it.dni) || mismoNombre(x.name, it.name));
     if(!f){
-      if(filasVivas(c).length >= JUI_MAX_ACTORES){ sinLugar.push(nombreLindo(it.name)); return; }
-      f = jueFila({name: nombreLindo(it.name), docnum: it.dni}, c, ms);
-      c.filas.push(f);
+      // fila vacía del mismo apellido (o sin nombre ni DNI, como las que deja el listado base): se usa, no ocupa un lugar nuevo
+      const ape = normNombre(it.name).split(" ")[0] || "";
+      const libre = filasVivas(c).find(x => !cobrosDe(x).length && !soloDig(x.docnum) && (!String(x.name || "").trim() || (ape && (normNombre(x.name || "").indexOf(ape) === 0 || normNombre(x.caratula || "").indexOf(ape) >= 0))));
+      if(libre){ f = libre; if(!String(f.name || "").trim()) f.name = nombreLindo(it.name); }
+      else {
+        if(filasVivas(c).length >= JUI_MAX_ACTORES){ sinLugar.push(nombreLindo(it.name)); return; }
+        f = jueFila({name: nombreLindo(it.name), docnum: it.dni}, c, ms);
+        c.filas.push(f);
+      }
     }
     if(!f.docnum && it.dni) f.docnum = it.dni;
     const comp = r.comp || it.comp || "", fecha = r.fecha || "";
