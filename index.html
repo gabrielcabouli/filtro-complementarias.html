@@ -4267,7 +4267,12 @@ function _renderArchivo(cont){
         const t = totalesComp(c);
         const abierto = archAbiertos.has(c.id) || !!q;
         const exp = archExpandida === c.id;
+        const jCar = c.caratula || (() => { const vivas = filasVivas(c).filter(x => x.name); if(!vivas.length) return ""; const n = nombreLindo(vivas[0].name).toUpperCase(); return vivas.length > 1 ? n + " Y OTROS" : n; })();
+        const jTitulo = c.tipo === "juicio"
+          ? `<div class="arch-titulo-juicio" style="display:block;width:100%;font-size:18px;font-weight:700;margin:0 0 8px;">${esc(c.complementaria)} — ${esc(jCar || "sin carátula")}${c.decreto ? " · DTO. " + esc(c.decreto) : ""}${c.juzgado ? " · Juzgado " + esc(c.juzgado) : ""}</div>`
+          : "";
         html += `<div class="arch-comp${exp ? " expandida" : ""}" data-id="${esc(c.id)}">
+          ${jTitulo}
           <button class="btn-expandir" data-expandir="${esc(c.id)}" title="${exp ? "Volver al tamaño normal (Esc)" : "Ver la complementaria a pantalla completa"}">${exp ? "🗗 REDUCIR" : "⛶ EXPANDIR"}</button>
           ${bannerVencidos(c)}
           ${c.tipo === "juicio" && JUI_AVISO && JUI_AVISO.id === c.id ? `<div style="background:#fff7d6;border:1px solid #d4a017;border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;"><b>Pago cargado: ${JUI_AVISO.n} cobro(s) nuevos.</b> ¿A qué complementaria los asignás? <input list="dlComps" data-avisoasig="${esc(c.id)}" placeholder="Elegí o escribí una complementaria" style="width:220px;"> <button type="button" class="mini" data-avisoasig-btn="${esc(c.id)}">ASIGNAR</button> <button type="button" class="mini secondary" data-avisoclose="1">Ahora no</button></div>` : ""}
@@ -4275,7 +4280,6 @@ function _renderArchivo(cont){
           <div class="arch-comp-h">
             <button class="ver-btn${c.tipo === "juicio" ? " peq" : ""}${abierto ? " abierto" : ""}" data-toggle="${esc(c.id)}">${c.tipo === "juicio" ? (abierto ? "▾ OCULTAR EXPEDIENTE" : "▸ VISUALIZAR EXPEDIENTE") : (abierto ? "▾ OCULTAR COMPLEMENTARIA" : "▸ VER COMPLEMENTARIA")}</button>
             <button class="btn-notif" data-notif="${esc(c.id)}" title="Manda el aviso por WhatsApp, uno por uno, a todos los celulares verificados (en verde)">📲 NOTIFICAR CLIENTES POR WHATSAPP${(() => { const n = notifResumen(c); return n.total ? ` <span class="notif-cnt">${n.enviados}/${n.total}</span>` : ""; })()}</button>
-            <b class="arch-titulo"${c.tipo === "juicio" ? ' style="font-size:18px;"' : ""}>${c.tipo === "juicio" ? esc(c.complementaria) + " — " + esc(c.caratula || "sin carátula") + (c.decreto ? " · DTO. " + esc(c.decreto) : "") + (c.juzgado ? " · Juzgado " + esc(c.juzgado) : "") : "Complementaria " + esc(c.complementaria || "sin número")}</b>
             ${c.tipo === "juicio" ? presSelHtml(c) : ""}
             ${c.tipo === "juicio" ? `<span class="jue-asig-h"><span class="muted" style="font-size:10px;">ASIGNAR A COMPLEMENTARIA</span> <input list="dlComps" data-asigj="${esc(c.id)}" placeholder="Elegí o escribí una nueva" style="width:190px;"> <button type="button" class="mini" data-asigj-btn="${esc(c.id)}">➜ ASIGNAR</button></span>` : ""}
             <span>Fecha de pago: <input class="arch-fecha" data-fecha="${esc(c.id)}" value="${esc(c.fechaPago)}"></span>
@@ -6899,7 +6903,7 @@ function listadosDeRecibos(t){
 // Lee el PDF de pago: número de expediente (del escrito), complementaria, fecha y un listado por actor
 function leerPdfDePago(txt){
   const t = String(txt || "").replace(/\s+/g, " ");
-  const mE = /(?:Expte\.?|Expediente(?:\s+Judicial)?)\s*N[º°o]?\.?\s*(\d{1,3}(?:\.\d{3})+|\d+)\s*[\/\-]\s*(\d{4}|\d{2})(?!\d)/i.exec(t);
+  const mE = /(?:Expte\.?|Expediente(?:\s+Judicial)?)\s*(?:N[º°o]?\.?)?\s*(\d{1,3}(?:\.\d{3})+|\d+)\s*[\/\-]\s*(\d{4}|\d{2})(?!\d)/i.exec(t);
   const mC = /Complementaria\s+N[º°o]?\.?\s*([0-9A-Za-zÑñ]+)/i.exec(t);
   const mF = /acredit\w*[^.]{0,40}?d[ií]a\s+(\d{2}\/\d{2}\/\d{4})/i.exec(t);
   const listados = t.split(/LISTADO DE CARGA PARA PAGO/i).slice(1).map(p => {
