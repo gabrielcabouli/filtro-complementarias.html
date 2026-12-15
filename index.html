@@ -4104,7 +4104,7 @@ let archExpandida = "";            // complementaria abierta a pantalla completa
 const aniosCerrados = new Set();
 
 // No pagaron: sin honorarios abonados y sin ningún cobro marcado SÍ PAGÓ
-function noPagaronDe(c){ return filasVivas(c).filter(f => !f.tachado && f.hon !== "abono" && !cobrosDe(f).some(x => x.pago === "si")); }
+function noPagaronDe(c){ return filasVivas(c).filter(f => !f.tachado && f.hon !== "abono"); }
 function totalesComp(c){
   let p15 = 0, p20 = 0, t15 = 0, t20 = 0, abonados = 0;
   filasVivas(c).forEach(f => {
