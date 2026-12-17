@@ -4319,9 +4319,9 @@ function _renderArchivo(cont){
                   <div>${waButtonsHtml(f, true)}</div></td>
               <td><textarea data-f="caratula" rows="3" style="width:190px;">${esc((f.caratula||"").split("||").map(x=>x.trim()).join("\n"))}</textarea>${pjnBotones(f)}</td>
               <td><input data-f="beneficio" value="${esc(f.beneficio)}" style="width:85px;"></td>
-              <td class="num"><input data-f="bruto" value="${(f.bruto||0).toFixed(2)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}</td>
-              <td class="num"><input data-f="desc" value="${(f.desc||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
-              <td class="num"><input data-f="neto" value="${(f.neto||0).toFixed(2)}" style="width:88px;text-align:right;"></td>
+              <td class="num"><input data-f="bruto" value="${fmtMontoIn(f.bruto)}" style="width:88px;text-align:right;"${c.tipo === "juicio" && cobrosDe(f).length ? ' disabled title="Se calcula desde COBROS"' : ""}>${c.tipo === "juicio" ? `<br><button type="button" class="mini" data-cobros="${esc(c.id)}|${i}">💵 COBROS${cobrosDe(f).length ? " (" + cobrosDe(f).length + ")" : ""}</button>` : ""}</td>
+              <td class="num"><input data-f="desc" value="${fmtMontoIn(f.desc)}" style="width:88px;text-align:right;"></td>
+              <td class="num"><input data-f="neto" value="${fmtMontoIn(f.neto)}" style="width:88px;text-align:right;"></td>
               <td class="num"><label class="pct-sel${(f.pct||20)===15?" on":""}"><input type="checkbox" data-pct="15" ${(f.pct||20)===15?"checked":""}> ${fmtMoney((f.bruto||0)*0.15)}</label></td>
               <td class="num"><label class="pct-sel${(f.pct||20)===20?" on":""}"><input type="checkbox" data-pct="20" ${(f.pct||20)===20?"checked":""}> ${fmtMoney((f.bruto||0)*0.20)}</label></td>
               <td class="estado">
@@ -4508,11 +4508,12 @@ function conectarArchivo(cont){
     tr.querySelectorAll("[data-f]").forEach(inp => {
       inp.addEventListener("input", () => {
         const f = borrador(), k = inp.dataset.f;
-        if(k === "bruto" || k === "neto" || k === "desc") f[k] = parseFloat(inp.value.replace(",", ".")) || 0;
+        if(k === "bruto" || k === "neto" || k === "desc") f[k] = importeFlexible(inp.value) || 0;
         else if(k === "caratula") f[k] = inp.value.split("\n").map(x=>x.trim()).filter(Boolean).join("||");
         else f[k] = inp.value;
         marcarPendiente();
       });
+      if(["bruto","desc","neto"].includes(inp.dataset.f)) inp.addEventListener("change", () => { inp.value = fmtMontoIn(importeFlexible(inp.value) || 0); });
       if(["bruto","desc","neto","telefono"].includes(inp.dataset.f)) inp.addEventListener("change", renderDespuesDelClic);
     });
     tr.querySelectorAll("[data-teledit]").forEach(b => b.addEventListener("click", e => {
@@ -4651,6 +4652,12 @@ function conectarArchivo(cont){
       if(causal === null) return;
       c.filas[i] = Object.assign({}, f, {tachado: {causal, fecha: new Date().toISOString().slice(0, 10)}, mod: ahoraMs()});
       if(BORRADORES.has(clave)) BORRADORES.get(clave).tachado = c.filas[i].tachado;
+      if(/falleci/i.test(causal) && !falYaEsta(f.docnum, f.name)){
+        const ms3 = ahoraMs();
+        falAsegurar().filas.push({id: "F" + ms3 + Math.random().toString(36).slice(2, 6), nombre: nombreLindo(f.name), docnum: f.docnum || "", tel: f.telefono || "",
+          llamado: false, comunicado: false, documental: false, cartaFecha: "", comentarios: "Juicio: Expte. " + (c.expte || "") + (c.decreto ? " · DTO. " + c.decreto : ""), abogadoSuc: "", mod: ms3});
+        ARCHIVO[FAL_ID].mod = ms3;
+      }
       guardarArchivo(); renderArchivo();
     });
     tr.querySelector("[data-delfila]").addEventListener("click", async () => {
@@ -4856,6 +4863,7 @@ function abrirCompartirModal(c, f, conContador, clave){
   const caratulas = (f.caratula || "").split("||").map(x => x.trim()).filter(Boolean).map(leerCaratula);
   let sel = 0;
   let jui = caratulas[0] ? {...caratulas[0]} : {decreto: "", juicio: "", juzgado: "", expte: ""};
+  if(c && c.tipo === "juicio") jui = {juicio: (c.caratula || nombreLindo(f.name)).toUpperCase(), expte: c.expte || "", decreto: c.decreto || "", juzgado: c.juzgado || ""};
   jui.contador = !!conContador;
   const tel = telefonosUnicos(f.telefono || "").find(x => x.a.link && !x.a.dudoso) || telefonosUnicos(f.telefono || "").find(x => x.a.link);
   const m = document.createElement("div");
@@ -6107,7 +6115,7 @@ function renderFallecidos(){
       <td><textarea data-campo="tel" rows="${Math.max(1, telsLista(f.tel).length)}" style="width:190px;font-size:13px;resize:vertical;">${esc(telsLista(f.tel).join("\n"))}</textarea></td>
       <td style="text-align:left;"><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">${chk(f, "llamado", "Llamado")}${chk(f, "comunicado", "Se comunicó")}${chk(f, "documental", "Envió documental")}</div></td>
       <td><input type="date" data-campo="cartaFecha" value="${esc(f.cartaFecha || "")}" style="width:150px;${f.cartaFecha ? FECHA_OK : ""}"><div style="margin-top:4px;text-align:left;">${chk(f, "cartaEnviada", "SE ENVIÓ CARTA")}</div></td>
-      <td><textarea data-campo="comentarios" rows="3" style="width:260px;">${esc(f.comentarios || "")}</textarea></td>
+      <td><textarea data-campo="comentarios" rows="3" style="width:260px;">${esc(f.comentarios || "")}</textarea><div style="font-size:11px;font-weight:700;margin-top:6px;">NOMBRE Y TELEFONO DEL ABOGADO DEL SUCESORIO</div><input type="text" data-campo="abogadoSuc" value="${esc(f.abogadoSuc || "")}" style="width:260px;"></td>
       <td>${falCausas(f, gruposCli)}</td>
       <td><button type="button" data-falcarta="${esc(f.id)}" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:7px 12px;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);">✉️ CONFECCIÓN DE CARTA PARA FAMILIARES</button>${f.cartaConf ? `<div class="muted" style="font-size:12px;margin-top:4px;">Carta confeccionada ${esc(falFechaAR(f.cartaFecha))}</div>` : ""}<br><button type="button" data-falborrar="${esc(f.id)}" style="margin-top:6px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;">Eliminar</button></td>
     </tr>`).join("");
@@ -6841,10 +6849,9 @@ function jueCabeceraHtml(){
 function cobrosDe(f){ return Array.isArray(f.cobros) ? f.cobros : []; }
 function redondo(x){ return Math.round((+x || 0) * 100) / 100; }
 function parseMonto(s){
-  let t = String(s == null ? "" : s).trim();
-  if(/,\d{1,2}$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
-  return redondo(parseFloat(t) || 0);
+  return redondo(importeFlexible(String(s == null ? "" : s).trim()) || 0);
 }
+function fmtMontoIn(n){ return (Number(n) || 0).toLocaleString("es-AR", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 // bruto, descuentos y neto del actor = suma de los cobros marcados SÍ PAGÓ
 function recalcCobros(f){
   const si = cobrosDe(f).filter(x => x.pago === "si");
@@ -7066,9 +7073,9 @@ function abrirCobros(id, i){
   const fila = x => `<tr data-cid="${esc(x.id)}">
       <td><input data-cf="comp" value="${esc(x.comp || "")}" style="width:100px;"></td>
       <td><input data-cf="fecha" value="${esc(x.fecha || "")}" style="width:90px;"></td>
-      <td><input data-cf="bruto" value="${redondo(x.bruto).toFixed(2)}" style="width:95px;text-align:right;"></td>
-      <td><input data-cf="desc" value="${redondo(x.desc).toFixed(2)}" style="width:85px;text-align:right;"></td>
-      <td><input data-cf="neto" value="${redondo(x.neto).toFixed(2)}" style="width:95px;text-align:right;"></td>
+      <td><input data-cf="bruto" value="${fmtMontoIn(x.bruto)}" style="width:95px;text-align:right;"></td>
+      <td><input data-cf="desc" value="${fmtMontoIn(x.desc)}" style="width:85px;text-align:right;"></td>
+      <td><input data-cf="neto" value="${fmtMontoIn(x.neto)}" style="width:95px;text-align:right;"></td>
       <td><select data-cf="pago"><option value="si" ${x.pago === "si" ? "selected" : ""}>SÍ PAGÓ</option><option value="no" ${x.pago !== "si" ? "selected" : ""}>NO PAGÓ</option></select></td>
       <td><button type="button" class="mini danger" data-cdel="1">✕</button></td></tr>`;
   jueModal(`💵 Cobros — ${nombreLindo(f0.name)} · Expte. ${c.expte}`, `
@@ -7109,14 +7116,23 @@ function abrirCobros(id, i){
 // ---------- juicios: guardado automático y asignación a complementaria ----------
 let jueAutoT = null;
 // En los juicios cada cambio se guarda solo (sin tocar GUARDAR): se confirma medio segundo después del último cambio
+let jueRenderPend = false;
 function programarAutoGuardado(id){
   clearTimeout(jueAutoT);
   jueAutoT = setTimeout(() => {
     guardarBorradoresDe(id, true);
     const cont = jueContenedor(), act = document.activeElement;
     if(cont && act && cont.contains(act) && /INPUT|TEXTAREA|SELECT/.test(act.tagName)){
-      jueAutoT = setTimeout(() => renderArchivo(cont), 1200);   // se está escribiendo: se redibuja después
-    } else renderArchivo(cont);
+      // se está escribiendo: no se redibuja (cerraba el campo); se redibuja al salir del campo
+      jueRenderPend = true;
+      if(!cont.dataset.focoOk){
+        cont.dataset.focoOk = "1";
+        cont.addEventListener("focusout", () => setTimeout(() => {
+          const a = document.activeElement;
+          if(jueRenderPend && !(a && cont.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName))){ jueRenderPend = false; renderArchivo(cont); }
+        }, 200));
+      }
+    } else { jueRenderPend = false; renderArchivo(cont); }
   }, 500);
 }
 // Lista de complementarias existentes (para elegir al asignar un actor)
