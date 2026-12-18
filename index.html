@@ -4394,11 +4394,6 @@ async function agregarNuevosDesdePDF(id, file, btn){
       bruto: r.bruto||0, desc: r.desc||0, neto: r.neto||0, dudoso: !!r.dudoso, verificado: r.verificado||"",
       complementaria: c.complementaria||r.complementaria||"", fechaPago: c.fechaPago||r.fechaPago||"",
       _k: claveFila(r), hon: "", cont: "", obs: "", mod: ms, nuevo: true }));
-    if(c.tipo === "juicio"){
-      const lugar = JUI_MAX_ACTORES - vivas.length;
-      if(lugar <= 0){ alert(`Este juicio ya tiene ${JUI_MAX_ACTORES} actores (el máximo). Quitá uno antes de sumar otro.`); return; }
-      if(nuevos.length > lugar){ alert(`Solo entra(n) ${lugar} actor(es) más: el juicio admite máximo ${JUI_MAX_ACTORES}. Se suman los primeros.`); nuevos.length = lugar; }
-    }
     if(!nuevos.length){ alert(`No hay actores nuevos para sumar a la complementaria ${c.complementaria}.\nTodos los clientes que figuran en el PDF ya están cargados.`); return; }
     if(pendientesDe(id)) guardarBorradoresDe(id);   // se guardan antes de reordenar
     c.filas = ordenarFilasAlfabetico(c.filas.concat(nuevos)); c.mod = ms; c.actualizado = new Date().toISOString();
@@ -4457,9 +4452,26 @@ function conectarArchivo(cont){
     generarPDF(filasVivas(c), {estado: true, nombre: `complementaria_${(c.complementaria||"sin-numero").replace(/\//g,"-")}_estado_pagos.pdf`});
   }));
   cont.querySelectorAll("[data-nuevos]").forEach(btn => btn.addEventListener("click", () => {
-    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
-    inp.addEventListener("change", () => { if(inp.files[0]) agregarNuevosDesdePDF(btn.dataset.nuevos, inp.files[0], btn); });
-    inp.click();
+    const abrirPdf = () => {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,.pdf";
+      inp.addEventListener("change", () => { if(inp.files[0]) agregarNuevosDesdePDF(btn.dataset.nuevos, inp.files[0], btn); });
+      inp.click();
+    };
+    const c = ARCHIVO[btn.dataset.nuevos];
+    if(!c || c.tipo !== "juicio"){ abrirPdf(); return; }
+    // en juicios: se puede buscar al actor a mano (buscador de la base) o cargarlo desde un PDF
+    jueCerrar();
+    const m = document.createElement("div"); m.id = "jueModal"; m.className = "modal-fondo";
+    m.innerHTML = `<div class="modal" style="width:520px;"><h3>Agregar actor · Expte. ${esc(c.expte)}</h3>
+      <div class="actions" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <button id="addBuscar">🔎 Buscar en la base de clientes (o agregar en blanco)</button>
+        <button class="secondary" id="addPdf">📄 Cargar desde un PDF de la Caja</button>
+      </div>
+      <div class="actions" style="justify-content:flex-end;margin-top:10px;"><button class="secondary" data-jcerrar="1">Cerrar</button></div></div>`;
+    document.body.appendChild(m);
+    clicFondo(m, e => { if(e.target === m || (e.target.dataset && e.target.dataset.jcerrar)) jueCerrar(); });
+    m.querySelector("#addBuscar").addEventListener("click", () => { jueCerrar(); jueAgregarActor(c.id); });
+    m.querySelector("#addPdf").addEventListener("click", () => { jueCerrar(); abrirPdf(); });
   }));
   cont.querySelectorAll("[data-notif]").forEach(btn => btn.addEventListener("click", () => abrirNotificar(btn.dataset.notif)));
   cont.querySelectorAll("[data-delcomp]").forEach(btn => btn.addEventListener("click", async () => {
@@ -4974,7 +4986,7 @@ function abrirCompartirModal(c, f, conContador, clave){
     });
   };
   pintar();
-  m.addEventListener("click", e => { if(e.target === m) m.remove(); });
+  clicFondo(m, e => { if(e.target === m) m.remove(); });
   document.body.appendChild(m);
 }
 // Convierte la primera hoja del PDF en imagen PNG (recortando el blanco de abajo)
@@ -5383,7 +5395,7 @@ function abrirRecibo(c, f, clave, ext){
     window.open(tel ? tel.a.link + "?text=" + encodeURIComponent(texto) : "https://wa.me/?text=" + encodeURIComponent(texto), "_blank");
     alert("Se descargó el recibo y se abrió WhatsApp: adjuntá el archivo " + archivo + " en el chat (clip 📎).");
   });
-  m.addEventListener("click", e => { if(e.target === m) m.remove(); });
+  clicFondo(m, e => { if(e.target === m) m.remove(); });
   document.body.appendChild(m);
   refrescar();
 }
@@ -5469,7 +5481,7 @@ function abrirReparto(c, f, clave){
     m.remove(); renderArchivo(); abrirReparto(c, BORRADORES.get(clave), clave);
   });
   m.querySelector('[data-a="cerrar"]').addEventListener("click", cerrar);
-  m.addEventListener("click", e => { if(e.target === m) cerrar(); });
+  clicFondo(m, e => { if(e.target === m) cerrar(); });
   document.body.appendChild(m);
 }
 (function(){
@@ -5697,7 +5709,7 @@ function abrirNotificar(id){
     m.scrollTop = sc[0]; m.querySelector(".notif-modal").scrollTop = sc[1]; m.querySelector(".notif-lista").scrollTop = sc[2];
   };
   pintar();
-  m.addEventListener("click", e => { if(e.target === m){ m.remove(); renderArchivo(); } });
+  clicFondo(m, e => { if(e.target === m){ m.remove(); renderArchivo(); } });
   document.body.appendChild(m);
 }
 
@@ -6484,7 +6496,8 @@ function preguntar(titulo, detalle, textoSi){
       </div></div>`;
     const cerrar = v => { m.remove(); document.removeEventListener("keydown", tecla); ok(v); };
     const tecla = e => { if(e.key === "Escape") cerrar(false); };
-    m.addEventListener("click", e => { if(e.target === m) cerrar(false); const r = e.target.dataset && e.target.dataset.r; if(r) cerrar(r === "si"); });
+    clicFondo(m, e => { if(e.target === m) cerrar(false); });
+    m.addEventListener("click", e => { const r = e.target.dataset && e.target.dataset.r; if(r) cerrar(r === "si"); });
     document.addEventListener("keydown", tecla);
     document.body.appendChild(m);
     m.querySelector('[data-r="no"]').focus();
@@ -6506,7 +6519,7 @@ window.addEventListener("beforeunload", e => {
 });
 
 const JUI_PREFIJO = "__juicio__";
-const JUI_MAX_ACTORES = 3;
+const JUI_MAX_ACTORES = Infinity;   // sin tope de actores por juicio
 function archVisible(){
   return ["tabArchivo", "tabPagoJuicios"].some(id => { const e = document.getElementById(id); return !!e && e.style.display !== "none"; });
 }
@@ -6591,7 +6604,7 @@ function jueCargar(num, y4, base, elegido, pres){
     alert("Ese juicio ya estaba cargado. Lo abrí para que lo revises.");
     return;
   }
-  if(base && base.actores && base.actores.length > JUI_MAX_ACTORES && !elegido){ jueElegirActores(num, y4, base); return; }
+  if(base && base.actores && base.actores.length > 3 && !elegido){ jueElegirActores(num, y4, base); return; }
   if(pres === undefined){ jueElegirPresupuesto(num, y4, base); return; }
   const ms = ahoraMs(), ahora = new Date().toISOString();
   const exp = jueExpteTxt(num, y4);
@@ -6599,7 +6612,7 @@ function jueCargar(num, y4, base, elegido, pres){
     caratula: base ? base.caratula : "", decreto: base ? base.decreto : "", juzgado: base ? base.juzgado : "",
     fechaPago: "", anio: y4 ? String(y4) : "Sin año", guardado: ahora, actualizado: ahora, mod: ms, filas: []};
   const actores = base ? base.actores : [];
-  c.filas = actores.slice(0, JUI_MAX_ACTORES).map(a => jueFila(a, c, ms));
+  c.filas = actores.map(a => jueFila(a, c, ms));
   if(pres && pres !== PRES_SIN) c.presupuesto = pres;
   ARCHIVO[id] = c;
   guardarArchivo();
@@ -6610,15 +6623,14 @@ function jueCargar(num, y4, base, elegido, pres){
 // Si el expediente trae mas de 3 clientes de la base, se eligen cuales son los correctos (hasta 3).
 function jueElegirActores(num, y4, base){
   const lista = base.actores;
-  const cuerpo = `<p class="sub" style="margin:0 0 8px;">La base tiene ${lista.length} clientes en este expediente. Un juicio admite hasta ${JUI_MAX_ACTORES}: marcá los que corresponden.</p>`
+  const cuerpo = `<p class="sub" style="margin:0 0 8px;">La base tiene ${lista.length} clientes en este expediente. Marcá los que corresponden.</p>`
     + lista.map((a, i) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid #e2e8f0;"><input type="checkbox" data-jbact="${i}" style="margin-top:3px;"><span><b>${esc(a.name)}</b><br><span class="muted" style="font-size:12px;">DNI ${esc(a.docnum || "—")}${a.decreto ? " · DTO. " + esc(a.decreto) : ""}${a.telefono ? " · " + esc(a.telefono) : ""}</span></span></label>`).join("")
     + `<div class="actions" style="justify-content:flex-end;margin-top:12px;"><button type="button" id="jbConfirmar">CARGAR CON LOS SELECCIONADOS</button></div><div id="jbMsg" style="color:#b91c1c;font-size:12px;margin-top:6px;"></div>`;
-  jueModal(`Elegí hasta ${JUI_MAX_ACTORES} actores · Expte. ${jueExpteTxt(num, y4)}`, cuerpo);
+  jueModal(`Elegí actores · Expte. ${jueExpteTxt(num, y4)}`, cuerpo);
   document.getElementById("jbConfirmar").addEventListener("click", () => {
     const msg = document.getElementById("jbMsg");
     const marcados = [...document.querySelectorAll("#jueModal [data-jbact]:checked")].map(x => lista[+x.dataset.jbact]);
     if(!marcados.length){ msg.textContent = "Marcá al menos un actor."; return; }
-    if(marcados.length > JUI_MAX_ACTORES){ msg.textContent = `Un juicio admite como máximo ${JUI_MAX_ACTORES} actores.`; return; }
     jueCargar(num, y4, Object.assign({}, base, {actores: marcados}), true);
   });
 }
@@ -6636,6 +6648,12 @@ function jueElegirPresupuesto(num, y4, base){
     jueCargar(num, y4, base, true, v);
   }));
 }
+// Cierra la ventana solo si el clic empezó y terminó en el fondo (no al soltar el mouse después de tocar un campo)
+function clicFondo(m, fn){
+  let abajo = null;
+  m.addEventListener("mousedown", e => { abajo = e.target; });
+  m.addEventListener("click", e => { if(abajo === m) fn(e); abajo = null; });
+}
 function jueModal(titulo, cuerpo){
   jueCerrar();
   const m = document.createElement("div");
@@ -6643,7 +6661,7 @@ function jueModal(titulo, cuerpo){
   m.innerHTML = `<div class="modal" style="width:640px;">
     <h3>${esc(titulo)}</h3>${cuerpo}
     <div class="actions" style="justify-content:flex-end;"><button class="secondary" data-jcerrar="1">Cerrar</button></div></div>`;
-  m.addEventListener("click", e => { if(e.target === m || (e.target.dataset && e.target.dataset.jcerrar)) jueCerrar(); });
+  clicFondo(m, e => { if(e.target === m || (e.target.dataset && e.target.dataset.jcerrar)) jueCerrar(); });
   document.addEventListener("keydown", jueTecla);
   document.body.appendChild(m);
   return m;
@@ -6682,13 +6700,12 @@ function jueDibujarRes(q){
 // Agrega un actor a un juicio ya cargado (buscando en la base de clientes, o en blanco). Máximo 3.
 function jueAgregarActor(id){
   const c = ARCHIVO[id]; if(!c || c.borrado) return;
-  if(filasVivas(c).length >= JUI_MAX_ACTORES){ alert(`Un juicio admite como máximo ${JUI_MAX_ACTORES} actores. Quitá uno antes de agregar otro.`); return; }
   const grupos = listaClientesEstudio().filter(g => g.nombre);
   const soloDig = s => String(s || "").replace(/\D/g, "");
   const yaEsta = g => !!soloDig(g.docnum) && filasVivas(c).some(f => soloDig(f.docnum) === soloDig(g.docnum));
   const agregar = a => {
     const ms = ahoraMs();
-    c.filas = (c.filas || []).concat([jueFila(a, c, ms)]);
+    c.filas = (c.filas || []).concat([Object.assign(jueFila(a, c, ms), {manual: true})]);
     c.mod = ms; c.actualizado = new Date().toISOString();
     guardarArchivo(); jueCerrar(); archAbiertos.add(id); renderArchivo(jueContenedor());
   };
@@ -6834,7 +6851,7 @@ function jueCabeceraHtml(){
   return `<div class="panel arch-top">
     <div class="row" style="justify-content:space-between;">
       <div><b style="font-size:16px;">💰 Pago de expedientes fuera de listados</b>
-        <div class="sub" style="margin:4px 0 0;">Cada juicio admite hasta ${JUI_MAX_ACTORES} actores. En cada actor cargá lo que cobró (bruto, descuentos y neto) y después calculá los honorarios igual que en una complementaria de pago.</div></div>
+        <div class="sub" style="margin:4px 0 0;">Cada juicio puede tener los actores que haga falta. En cada actor cargá lo que cobró (bruto, descuentos y neto) y después calculá los honorarios igual que en una complementaria de pago.</div></div>
       <div class="row">
         <input type="text" id="pjBuscar" placeholder="Buscar expediente, actor o DNI…" value="${esc(archBusqueda)}" style="width:240px;">
         <button id="pjCargar">➕ CARGAR JUICIO CON NUMERO DE EXPEDIENTE</button>
@@ -6937,7 +6954,7 @@ function jueCrearJuicio(num, y4, base){
   const c = {id, tipo: "juicio", num, y4: y4 || null, complementaria: "Expte. " + exp, expte: exp,
     caratula: base ? base.caratula : "", decreto: base ? base.decreto : "", juzgado: base ? base.juzgado : "",
     fechaPago: "", anio: y4 ? String(y4) : "Sin año", guardado: ahora, actualizado: ahora, mod: ms, filas: []};
-  c.filas = (base ? base.actores : []).slice(0, JUI_MAX_ACTORES).map(a => jueFila(a, c, ms));
+  c.filas = (base ? base.actores : []).map(a => jueFila(a, c, ms));
   return c;
 }
 function cargarJuicioDesdePdf(file){
@@ -6998,32 +7015,61 @@ function cobroExistente(sig){
   }
   return null;
 }   // aviso de 'asigná la complementaria' tras cargar un pago
-function procesarPdfDePago(txt, origen){
+// Si el PDF trae más recibos que los que admite el juicio, se elige cuáles cargar
+function elegirRecibosPdf(lista, cb){
+  jueCerrar();
+  const m = document.createElement("div");
+  m.id = "jueModal"; m.className = "modal-fondo";
+  const filas = lista.map((l, i) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #e2e8f0;">
+      <input type="checkbox" data-rec="${i}" checked>
+      <span><b>${esc(l.name)}</b> · DNI ${esc(l.dni || "s/DNI")} · neto ${esc(fmtMontoIn(l.neto))}</span></label>`).join("");
+  m.innerHTML = `<div class="modal" style="width:640px;">
+    <h3>El PDF trae ${lista.length} recibo(s). Elegí cuáles cargar</h3>
+    <div style="max-height:360px;overflow:auto;">${filas}</div>
+    <p id="recMsg" style="color:#b91c1c;margin:8px 0 0;min-height:18px;"></p>
+    <div class="actions" style="justify-content:flex-end;"><button class="secondary" data-jcerrar="1">Cancelar</button><button id="recOk">Cargar seleccionados</button></div></div>`;
+  document.body.appendChild(m);
+  clicFondo(m, e => { if(e.target === m || (e.target.dataset && e.target.dataset.jcerrar)) jueCerrar(); });
+  m.querySelector("#recOk").addEventListener("click", () => {
+    const msg = m.querySelector("#recMsg");
+    const sel = [...m.querySelectorAll("[data-rec]")].filter(x => x.checked).map(x => lista[+x.dataset.rec]);
+    if(!sel.length){ msg.textContent = "Elegí al menos un recibo."; return; }
+    jueCerrar(); cb(sel);
+  });
+}
+function procesarPdfDePago(txt, origen, seleccion){
   const r = leerPdfDePago(txt);
   if(!r.expte){ alert("No encontré el número de expediente en el PDF (busco “Expte. Nº” en el escrito).\nSi el PDF no lo trae, usá ➕ CARGAR JUICIO CON NUMERO DE EXPEDIENTE."); return; }
   if(!r.listados.length){ alert("No encontré listados de pago (“LISTADO DE CARGA PARA PAGO”) en el PDF."); return; }
+  if(!seleccion){ elegirRecibosPdf(r.listados, sel => procesarPdfDePago(txt, origen, sel)); return; }
+  if(seleccion) r.listados = seleccion;
   const {num, y4} = r.expte;
   jueIdx = jueIndice();
   const base = jueIdx.find(j => j.num === num && (!j.y4 || !y4 || j.y4 === y4)) || null;
   const id = jueId(num, y4);
+  // al identificar el juicio se cargan todos los actores de la base del expediente (sin cobro los que no están en el PDF)
+  // y los cobros del PDF van a sus recibos (DNI primero, nombre si no hay DNI)
+  const docDig = x => String(x || "").replace(/\D/g, "");
+  const mismoActor = (a, l) => mismoNombre(a.name, l.name) || (!!docDig(a.docnum) && docDig(a.docnum) === docDig(l.dni));
   if(!ARCHIVO[id] || ARCHIVO[id].borrado) ARCHIVO[id] = jueCrearJuicio(num, y4, base);
   const c = ARCHIVO[id];
   guardarBorradoresDe(id, true);
   const ms = ahoraMs(), soloDig = s => String(s || "").replace(/\D/g, "");
-  const cargados = [], yaEstaban = [], sinLugar = [], coinc = [];
+  const cargados = [], yaEstaban = [], sinLugar = [], coinc = [], otroDni = [];
   r.listados.forEach(it => {
     const sig0 = [r.comp || it.comp || "", r.fecha || "", it.neto.toFixed(2)].join("|");
     const ex0 = cobroExistente(sig0);
     if(ex0 && ex0.c.tipo !== "juicio") coinc.push({comp: ex0.c.complementaria, nombre: nombreLindo(it.name), dni: it.dni, name: it.name});
     if(ex0){ filasVivas(c).forEach(f => { if(!cobrosDe(f).length && ((it.dni && soloDig(f.docnum) === it.dni) || mismoNombre(f.name, it.name))){ f.borrado = true; f.mod = ms; } }); yaEstaban.push(nombreLindo(it.name) + " (ya está en " + (ex0.c.tipo === "juicio" ? "este expediente" : "complementaria " + ex0.c.complementaria) + ")"); return; }
-    let f = filasVivas(c).find(x => (it.dni && soloDig(x.docnum) === it.dni) || mismoNombre(x.name, it.name));
+    // se usan los datos registrados del juicio: el cobro va al actor cargado con ese nombre (o ese DNI)
+    let f = filasVivas(c).find(x => mismoNombre(x.name, it.name)) || (it.dni ? filasVivas(c).find(x => soloDig(x.docnum) === it.dni) : null);
+    if(f && it.dni && soloDig(f.docnum) && soloDig(f.docnum) !== it.dni) otroDni.push(`${nombreLindo(f.name)}: el recibo trae DNI ${it.dni} y el registrado tiene DNI ${soloDig(f.docnum)} (se cargó en el registrado)`);
     if(!f){
       // fila vacía del mismo apellido (o sin nombre ni DNI, como las que deja el listado base): se usa, no ocupa un lugar nuevo
       const ape = normNombre(it.name).split(" ")[0] || "";
       const libre = filasVivas(c).find(x => !cobrosDe(x).length && !soloDig(x.docnum) && (!String(x.name || "").trim() || (ape && (normNombre(x.name || "").indexOf(ape) === 0 || normNombre(x.caratula || "").indexOf(ape) >= 0))));
       if(libre){ f = libre; if(!String(f.name || "").trim()) f.name = nombreLindo(it.name); }
       else {
-        if(filasVivas(c).length >= JUI_MAX_ACTORES){ sinLugar.push(nombreLindo(it.name)); return; }
         f = jueFila({name: nombreLindo(it.name), docnum: it.dni}, c, ms);
         c.filas.push(f);
       }
@@ -7046,7 +7092,7 @@ function procesarPdfDePago(txt, origen){
   alert(`Pago cargado en Expte. ${c.expte}${r.fecha ? " (acreditado el " + r.fecha + ")" : ""}.\n\n` +
     (cargados.length ? "Cobros nuevos: " + cargados.join(", ") + "\n" : "") +
     (yaEstaban.length ? "Ya estaban cargados (no se duplican): " + yaEstaban.join(", ") + "\n" : "") +
-    (sinLugar.length ? `No entraron (máximo ${JUI_MAX_ACTORES} actores): ` + sinLugar.join(", ") + "\n" : "") +
+    (otroDni.length ? "OJO, DNI distinto al registrado:\n- " + otroDni.join("\n- ") + "\n" : "") +
     (sinCobro.length ? "Actores sin ningún cobro cargado: " + sinCobro.join(", ") + "\n(si no cobraron o falleció, quedan así)" : ""));
   const elC = document.querySelector('.arch-comp[data-id="' + id + '"]');
   if(elC) elC.scrollIntoView({behavior: "smooth", block: "start"});
