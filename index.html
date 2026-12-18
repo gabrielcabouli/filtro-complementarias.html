@@ -3045,6 +3045,8 @@ function parsearOficioDeo(texto){
   }
   m = /titularidad\s+de\s+[“"']?\s*([^“"'”\n]+?)\s*(?:s\/|\(|expte|CUIT|$)/i.exec(t);
   if(m) d.titularCuenta = m[1].trim();
+  m = /CAUSANTE\s*\/\s*COACTOR\s+([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ .,'-]+?)\s*\(\s*\d{2}\s*-/i.exec(t);
+  if(m) d.causante = m[1].trim();
   m = /CUIT\/?CUIL\s*(\d{2})\s*-?\s*(\d{7,8})\s*-?\s*\d/i.exec(t);
   if(m) d.dniTitular = String(parseInt(m[2], 10));
   if(/2744/.test(t)) d.decreto = "2744/93";
@@ -3122,12 +3124,12 @@ function procesarOficioTexto(texto){
   const d = parsearOficioDeo(texto);
   const faltan = [];
   if(!d.expte) faltan.push("expediente");
-  if(!d.actor) faltan.push("actor");
+  if(!d.causante && !d.titularCuenta && !d.actor) faltan.push("actor");
   if(!d.juzgado) faltan.push("juzgado");
   if(!d.monto) faltan.push("monto");
   const com = [d.deo ? `Oficio DEO N° ${d.deo}${d.fecha ? " del " + d.fecha : ""}` : "", d.titularCuenta ? `Transferido a la cuenta de ${d.titularCuenta}` : ""].filter(Boolean).join(". ");
   embForm = Object.assign({}, embForm, {
-    nombre: d.actor || d.titularCuenta || embForm.nombre || "", dni: d.dniTitular || embForm.dni || "", expte: d.expte || embForm.expte || "",
+    nombre: d.causante || d.titularCuenta || d.actor || embForm.nombre || "",   // el actor es el titular de la cuenta (abajo), no el nombre de los autos (arriba) dni: d.dniTitular || embForm.dni || "", expte: d.expte || embForm.expte || "",
     juzgado: d.juzgado || embForm.juzgado || "", bruto: d.monto || embForm.bruto || 0,
     autos: d.autos || "", decreto: d.decreto || embForm.decreto || "", deo: d.deo || "", fechaOficio: d.fecha ? d.fecha.split("/").reverse().join("-") : (embForm.fechaOficio || ""),
     comentarios: com
