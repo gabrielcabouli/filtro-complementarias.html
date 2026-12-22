@@ -4261,7 +4261,7 @@ function _renderArchivo(cont){
     const lista = porAnio.get(anio).sort(juicioMode ? ((a,b) => (ordenJuz(a) - ordenJuz(b)) || ((a.num||0) - (b.num||0)))
       : ((a,b) => (fechaOrden(a.fechaPago) - fechaOrden(b.fechaPago)) || a.id.localeCompare(b.id)));
     let pend15 = 0; lista.forEach(c => pend15 += totalesComp(c).p15);
-    const cerrado = juicioMode ? !juiVerTodas : aniosCerrados.has(anio);
+    const cerrado = juicioMode ? !juiVerTodas : (aniosCerrados.has(anio) && !q);
     const tituloGrupo = juicioMode ? (cerrado ? "VER TODAS LAS CAUSAS" : "OCULTAR TODAS LAS CAUSAS") : esc(anio);
     html += `<div class="arch-anio">
       <div class="arch-anio-h" data-anio="${esc(anio)}">${cerrado ? "▸" : "▾"} <b>${tituloGrupo}</b>
@@ -4278,7 +4278,7 @@ function _renderArchivo(cont){
         const jCar = c.caratula || (() => { const vivas = filasVivas(c).filter(x => x.name); if(!vivas.length) return ""; const n = nombreLindo(vivas[0].name).toUpperCase(); return vivas.length > 1 ? n + " Y OTROS" : n; })();
         const jTitulo = c.tipo === "juicio"
           ? `<div class="arch-titulo-juicio" style="display:block;width:100%;font-size:18px;font-weight:700;margin:0 0 8px;">${esc(c.complementaria)} — ${esc(jCar || "sin carátula")}${c.decreto ? " · DTO. " + esc(c.decreto) : ""}${c.juzgado ? " · Juzgado " + esc(c.juzgado) : ""}</div>`
-          : "";
+          : `<div class="arch-titulo-comp" style="display:block;width:100%;font-size:26px;font-weight:800;line-height:1.2;color:#1e3a8a;margin:0 0 8px;">COMPLEMENTARIA ${esc(c.complementaria || "sin número")}${c.fechaPago ? ` <span style="font-size:16px;font-weight:600;color:#334155;">· pago ${esc(c.fechaPago)}</span>` : ""}</div>`;
         html += `<div class="arch-comp${exp ? " expandida" : ""}" data-id="${esc(c.id)}">
           ${jTitulo}
           <button class="btn-expandir" data-expandir="${esc(c.id)}" title="${exp ? "Volver al tamaño normal (Esc)" : "Ver la complementaria a pantalla completa"}">${exp ? "🗗 REDUCIR" : "⛶ EXPANDIR"}</button>
@@ -4360,7 +4360,27 @@ function _renderArchivo(cont){
     }
     html += `</div>`;
   });
-  cont.innerHTML = html;
+  let coincHtml = "";
+  if(q){
+    const grupos = new Map();
+    comps.forEach(c => (c.filas || []).forEach((f, i) => {
+      if(f.borrado || f.tachado) return;
+      const hit = buscaCoincide(f.name || "", q) || (f.docnum || "").includes(q) || (juicioMode && buscaCoincide(c.expte || "", q));
+      if(!hit) return;
+      const k = f.docnum || stripAccents(f.name || "").toUpperCase();
+      if(!grupos.has(k)) grupos.set(k, {nombre: f.name || "", docnum: f.docnum || "", items: []});
+      const monto = fmtMontoIn(f.neto || 0);
+      grupos.get(k).items.push({id: c.id, i, juicio: c.tipo === "juicio",
+        texto: c.tipo === "juicio" ? `Presupuesto · Expte. ${c.expte || ""} (neto $ ${monto})` : `Complementaria ${c.complementaria} · neto $ ${monto}`});
+    }));
+    coincHtml = grupos.size
+      ? `<div class="panel" style="margin-bottom:10px;"><b>Coincidencias: ${grupos.size}</b>` + [...grupos.values()].map(g =>
+          `<div style="margin-top:8px;"><b>${esc(nombreLindo(g.nombre))}</b>${g.docnum ? " · DNI " + esc(g.docnum) : ""}
+           <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:4px;">${g.items.map(it => `<button class="mini" data-irasig="${esc(it.id)}" data-i="${it.i}" data-jui="${it.juicio ? 1 : 0}">${esc(it.texto)} ➜ abrir</button>`).join("")}</div></div>`).join("") + `</div>`
+      : `<div class="panel" style="margin-bottom:10px;">No hay coincidencias para “${esc(archBusqueda)}”.</div>`;
+  }
+  cont.innerHTML = coincHtml + html;
+  cont.querySelectorAll("[data-irasig]").forEach(b => b.addEventListener("click", () => irAsignado(b.dataset.irasig, +b.dataset.i, b.dataset.jui === "1")));
   conectarArchivo(cont);
   SYNC.pintar();
 }
@@ -7744,7 +7764,7 @@ function asignacionesPara(q){
     if(!c || c.borrado || ignorar.has(c.id)) return;
     const esJuicio = c.tipo === "juicio";
     if(!esJuicio && !c.complementaria) return;
-    (c.filas || []).forEach(f => {
+    (c.filas || []).forEach((f, i) => {
       if(f.borrado || f.tachado) return;
       const coincide = esDni ? sdig(f.docnum) === dig : buscaCoincide(f.name || "", qq);
       if(!coincide) return;
@@ -7754,7 +7774,7 @@ function asignacionesPara(q){
       const lugar = esJuicio
         ? `Presupuesto de pago: juicio Expte. ${c.expte || ""}${c.juzgado ? " · Juzgado " + c.juzgado : ""} (neto $ ${monto})`
         : `Complementaria de cobro: ${c.complementaria} (neto $ ${monto})`;
-      porPersona.get(clave).lugares.push(lugar);
+      porPersona.get(clave).lugares.push({texto: lugar, id: c.id, i, juicio: esJuicio});
     });
   });
   return [...porPersona.values()].slice(0, 5);
@@ -7771,9 +7791,10 @@ function mostrarAsignaciones(q){
       <b style="color:#9a3412;">⚠ Ya asignado a cobro o presupuesto</b>
       <button type="button" id="asigBannerX" style="border:none;background:none;font-size:16px;cursor:pointer;">✕</button></div>` +
     lista.map(p => `<div style="margin-top:6px;"><b>${esc(nombreLindo(p.nombre))}</b>${p.docnum ? " · DNI " + esc(p.docnum) : ""}
-      <ul style="margin:2px 0 0 16px;padding:0;">${p.lugares.map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>`).join("");
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:4px;">${p.lugares.map(l => `<button type="button" class="mini" data-irasig="${esc(l.id)}" data-i="${l.i}" data-jui="${l.juicio ? 1 : 0}">${esc(l.texto)} ➜ abrir</button>`).join("")}</div></div>`).join("");
   document.body.appendChild(d);
   d.querySelector("#asigBannerX").addEventListener("click", () => d.remove());
+  d.querySelectorAll("[data-irasig]").forEach(b => b.addEventListener("click", () => irAsignado(b.dataset.irasig, +b.dataset.i, b.dataset.jui === "1")));
 }
 document.addEventListener("input", e => {
   const el = e.target;
@@ -7782,6 +7803,20 @@ document.addEventListener("input", e => {
   clearTimeout(asigTimer);
   asigTimer = setTimeout(() => mostrarAsignaciones(el.value), 300);
 });
+
+
+// Lleva a la complementaria (o al juicio de PAGO DE EXPEDIENTES) y resalta la fila de la persona
+function irAsignado(id, i, esJuicio){
+  document.getElementById("asigBanner")?.remove();
+  const c = ARCHIVO[id];
+  if(!c) return;
+  if(c.anio && !esJuicio) aniosCerrados.delete(c.anio);
+  document.querySelector(esJuicio ? '.tab[data-tab="tabPagoJuicios"]' : '.tab[data-tab="tabArchivo"]').click();
+  archAbiertos.add(id);
+  renderArchivo(esJuicio ? jueContenedor() : undefined);
+  const tr = document.querySelector(`tr.arch-fila[data-id="${CSS.escape(id)}"][data-i="${i}"]`);
+  if(tr){ tr.scrollIntoView({block: "center"}); tr.classList.add("resaltar"); setTimeout(() => tr.classList.remove("resaltar"), 2500); }
+}
 
 </script>
 </body>
