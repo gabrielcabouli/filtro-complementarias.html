@@ -491,7 +491,9 @@
 <div class="panel">
   <div class="row">
     <input type="file" id="fileInput" accept="application/pdf" multiple>
-    <button id="btnProcess">Procesar PDF(s)</button>
+    <button id="btnProcess" style="background:#1d4ed8;color:#fff;border-color:#1d4ed8;">PROCESAR PDFs CRJPPF</button>
+    <button id="btnProcesarFiltradas" style="background:#15803d;color:#fff;border-color:#15803d;">PROCESAR COMPLEMENTARIAS FILTRADAS</button>
+    <input type="file" id="fileFiltradas" accept="application/pdf" multiple style="display:none;">
     <button id="btnClear" class="secondary">Limpiar resultados</button>
   </div>
   <div class="stat">
@@ -1692,6 +1694,9 @@ function log(msg){
   el.scrollTop = el.scrollHeight;
 }
 
+// COMPLEMENTARIAS FILTRADAS: listados ya filtrados por el estudio (uno o varios PDF); entran a la tabla igual que un proceso normal
+document.getElementById("btnProcesarFiltradas").addEventListener("click", () => document.getElementById("fileFiltradas").click());
+document.getElementById("fileFiltradas").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if(fs.length) importarListadosFiltrados(fs); });
 document.getElementById("btnProcess").addEventListener("click", async () => {
   document.getElementById("log").textContent = "🔘 Botón tocado, iniciando...";
   ultimaFechaGuardada = "";
@@ -6927,6 +6932,97 @@ function listadosDeRecibos(t){
   }
   return out;
 }
+// ===== LISTADO DE COMPLEMENTARIA (PDF de la Caja, ya filtrado por el estudio) =====
+// Cada actor: DNI, nombre, autos entre comillas, juzgado, expediente, beneficio, bruto, descuentos, neto y honorarios 15/20
+function leerListadoComplementaria(txt){
+  const t = String(txt || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ");
+  const comp = (/COMPLEMENTARIA\s+(\d{2}\/\d{2}\/\d{2}Y\d)/i.exec(t) || [])[1] || "";
+  const pago = (/SE ABONA EL\s+(\d{2}\/\d{2}\/\d{4})/i.exec(t) || [])[1] || "";
+  const reMonto = /\$\s*([\d.]+,\d{2}|-)\s*/g;
+  const grupo = /((?:\$\s*(?:[\d.]+,\d{2}|-)\s*){5})/g;
+  const filas = [], avisos = [];
+  let prevFin = 0, m;
+  while((m = grupo.exec(t))){
+    let cuerpo = t.slice(prevFin, m.index).replace(/\b(LISTADO CORRESPONDIENTE.*?\d{2}\/\d{2}\/\d{4}|DNI|ACTOR|CARATULA|PREVISION|BENEFICIO|EXP|BRUTO|DESC|NETO|15%|20%)\b/g, " ").replace(/\s+/g, " ").trim();
+    prevFin = m.index + m[0].length;
+    const montos = [...m[0].matchAll(reMonto)].map(x => x[1] === "-" ? 0 : parseMonto(x[1]));
+    const dni = (/(\d{6,8})\s/.exec(cuerpo + " ") || [])[1] || "";
+    const dniPos = cuerpo.indexOf(dni);
+    let resto = dni ? cuerpo.slice(dniPos + dni.length).trim() : cuerpo;
+    const tags = /^(?:LC|DU|NI|NB|\?\?\?|PENSIONADA)\s+/;
+    resto = resto.replace(tags, "");
+    // nombre: letras, comas y espacios hasta el primer paréntesis, número o marca
+    const nm = /^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,'.\-]*?)(?=\s*(?:\(|\d|\?\?\?|IMPUGN|PENSIONADA|$))/.exec(resto);
+    const nombre = nm ? nm[1].replace(/\s+/g, " ").trim() : "";
+    const autos = (/“([^”]+)”/.exec(resto) || [])[1] || "";
+    const juz = (/JUZ(?:G)?\.?\s*(\d+)\s*SS/i.exec(resto) || [])[1] || "";
+    const expM = /”\s*(\d{1,6})\s*\/\s*(\d{2,4})/.exec(resto);
+    const expte = expM ? expM[1] + "/" + (expM[2].length === 2 ? "20" + expM[2] : expM[2]) : "";
+    const dec = /\(?(380\/17|2140(?:\/13)?)\)?/i.exec(resto.replace(/IMPUGNACI\w*/i, " "));
+    const decreto = dec ? (/2140/.test(dec[0]) ? "2140/13" : "380/17") : "";
+    // cuenta "23-027698/" o "73-028146/0" seguida del beneficio (a veces en la línea siguiente)
+    const benM = /(\d{2}-\d{6}\/\d?)\s+(\d{5,7})\b/.exec(cuerpo);
+    const beneficio = benM ? benM[2] : "";
+    const cuenta = benM ? benM[1] : "";
+    const bruto = montos[0] || 0, desc = montos[1] || 0, neto = montos[2] || 0;
+    const problemas = [];
+    if(!dni) problemas.push("sin DNI");
+    if(!nombre) problemas.push("sin nombre");
+    if(!expte) problemas.push("sin expediente");
+    if(!beneficio) problemas.push("sin beneficio");
+    if(Math.abs(bruto - desc - neto) > 0.05) problemas.push("bruto - desc no da neto");
+    filas.push({ dni, nombre, autos, juzgado: juz, expte, decreto, cuenta, beneficio, bruto, desc, neto, problemas });
+  }
+  // filas repetidas: mismo beneficio y mismo importe que otra fila (el listado trae el mismo beneficio dos veces)
+  const vistos = new Map();
+  filas.forEach(f => { const k = f.beneficio + "|" + f.bruto; if(vistos.has(k)) { f.repetida = true; f.problemas.push("mismo beneficio e importe que la fila de " + vistos.get(k)); } else vistos.set(k, f.nombre); });
+  return { comp, pago, filas };
+}
+
+async function importarListadosFiltrados(files){
+  document.getElementById("log").textContent = "";
+  let recs = [];
+  for(const file of files){
+    log(`Leyendo ${file.name} ...`);
+    let txt = "";
+    try { txt = await textoDePdf(file); } catch(e){ log(`  ERROR leyendo ${file.name}: ${e.message}`); continue; }
+    const r = leerListadoComplementaria(txt);
+    if(!r.comp){ log(`  ⚠️ ${file.name}: no encontré el número de complementaria; no se cargó.`); continue; }
+    log(`  ${r.filas.length} actores en complementaria ${r.comp} (pago ${r.pago || "sin fecha"})`);
+    recs = recs.concat(r.filas.map(f => ({ doctype: "", docnum: f.dni, name: f.nombre, telefono: "", caratula: f.autos,
+      beneficio: f.beneficio, expte: f.expte, bruto: f.bruto, desc: f.desc, neto: f.neto, dudoso: f.problemas.length > 0,
+      verificado: "", complementaria: r.comp, fechaPago: r.pago, decreto: f.decreto, juzgado: f.juzgado,
+      observacion: f.problemas.join("; ") })));
+  }
+  if(!recs.length) return;
+  // mismo cruce que el proceso normal: si el actor está en la base se toman teléfono y carátula; si no, queda para verificar
+  const cruzados = recs.map(rec => {
+    const hit = matchClients([rec])[0];
+    return hit ? {...rec, telefono: hit.telefono || "", caratula: hit.caratulaDb || rec.caratula, verificado: hit.verificado || "", clienteVcf: hit.clienteVcf || ""}
+               : {...rec, dudoso: true, observacion: (rec.observacion ? rec.observacion + "; " : "") + "no está en la base de clientes"};
+  });
+  const sinDup = dedupeExact(cruzados);
+  const nDup = cruzados.length - sinDup.length;
+  sinDup.sort((a,b) => {
+    const fa = fechaOrden(a.fechaPago), fb = fechaOrden(b.fechaPago);
+    if(fa !== fb) return fa - fb;
+    const ca = a.complementaria || "", cb = b.complementaria || "";
+    if(ca !== cb) return ca.localeCompare(cb);
+    return a.name.localeCompare(b.name, "es");
+  });
+  results = sinDup.map(r => ({...r, caratula: r.caratula || "", anio: ""}));
+  const nDud = results.filter(r => r.dudoso).length;
+  log(`Total: ${results.length} actores cargados desde los listados filtrados.`);
+  if(nDup) log(`Se omitieron ${nDup} filas repetidas (mismo beneficio e importe exacto).`);
+  log(nDud ? `⚠️ ${nDud} marcados VERIFICAR (revisar el motivo en la fila).` : "Todos los actores quedaron confirmados.");
+  document.getElementById("statFiles").textContent = files.length;
+  document.getElementById("statRecords").textContent = recs.length;
+  document.getElementById("statMatched").textContent = results.length;
+  document.getElementById("resultsPanel").style.display = "block";
+  document.title = `Complementaria ${complementariasParaArchivo()} - Clientes`;
+  renderTable();
+}
+
 // Lee el PDF de pago: número de expediente (del escrito), complementaria, fecha y un listado por actor
 function leerPdfDePago(txt){
   const t = String(txt || "").replace(/\s+/g, " ");
@@ -7631,6 +7727,61 @@ const SYNC = (() => {
   return {iniciar, sincronizar, programarSubida, configurado, textoEstado, abrirConfig, pintar, abrirHistorial};
 })();
 
+
+
+// ===== CARTELITO: persona ya asignada a una complementaria (cobro) o a un juicio (presupuesto de pago) =====
+// Se muestra al buscar en cualquier pestaña (campos de búsqueda).
+const sdig = x => String(x || "").replace(/\D/g, "");
+const ASIG_IGNORAR = () => new Set([CEL_ID, LIS_ID, FAL_ID, CDAT_ID, TRANSF_ID, EMB_ID, CUENTAS_ID, RCB_ID]);
+function asignacionesPara(q){
+  const qq = String(q || "").trim();
+  if(qq.length < 3) return [];
+  const dig = qq.replace(/\D/g, "");
+  const esDni = dig.length >= 6 && qq.replace(/[.\s]/g, "") === dig;
+  const ignorar = ASIG_IGNORAR();
+  const porPersona = new Map();
+  Object.values(ARCHIVO).forEach(c => {
+    if(!c || c.borrado || ignorar.has(c.id)) return;
+    const esJuicio = c.tipo === "juicio";
+    if(!esJuicio && !c.complementaria) return;
+    (c.filas || []).forEach(f => {
+      if(f.borrado || f.tachado) return;
+      const coincide = esDni ? sdig(f.docnum) === dig : buscaCoincide(f.name || "", qq);
+      if(!coincide) return;
+      const clave = sdig(f.docnum) || stripAccents(f.name || "").toUpperCase();
+      if(!porPersona.has(clave)) porPersona.set(clave, { nombre: f.name || "", docnum: sdig(f.docnum), lugares: [] });
+      const monto = fmtMontoIn(f.neto || 0);
+      const lugar = esJuicio
+        ? `Presupuesto de pago: juicio Expte. ${c.expte || ""}${c.juzgado ? " · Juzgado " + c.juzgado : ""} (neto $ ${monto})`
+        : `Complementaria de cobro: ${c.complementaria} (neto $ ${monto})`;
+      porPersona.get(clave).lugares.push(lugar);
+    });
+  });
+  return [...porPersona.values()].slice(0, 5);
+}
+let asigTimer = null;
+function mostrarAsignaciones(q){
+  document.getElementById("asigBanner")?.remove();
+  const lista = asignacionesPara(q);
+  if(!lista.length) return;
+  const d = document.createElement("div");
+  d.id = "asigBanner";
+  d.style.cssText = "position:fixed;top:12px;right:12px;z-index:99999;max-width:460px;background:#fff7ed;border:2px solid #ea580c;border-radius:10px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.25);font-size:13px;color:#111;";
+  d.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
+      <b style="color:#9a3412;">⚠ Ya asignado a cobro o presupuesto</b>
+      <button type="button" id="asigBannerX" style="border:none;background:none;font-size:16px;cursor:pointer;">✕</button></div>` +
+    lista.map(p => `<div style="margin-top:6px;"><b>${esc(nombreLindo(p.nombre))}</b>${p.docnum ? " · DNI " + esc(p.docnum) : ""}
+      <ul style="margin:2px 0 0 16px;padding:0;">${p.lugares.map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>`).join("");
+  document.body.appendChild(d);
+  d.querySelector("#asigBannerX").addEventListener("click", () => d.remove());
+}
+document.addEventListener("input", e => {
+  const el = e.target;
+  if(!el || el.tagName !== "INPUT") return;
+  if(!/busc|actortxt/i.test((el.id || "") + " " + (el.placeholder || ""))) return;
+  clearTimeout(asigTimer);
+  asigTimer = setTimeout(() => mostrarAsignaciones(el.value), 300);
+});
 
 </script>
 </body>
